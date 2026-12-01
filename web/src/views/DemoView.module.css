@@ -65,6 +65,40 @@
   min-height: 0;
 }
 
+/* The fading chat lines (components/hud/ChatLines). Wide, at the column's foot, out of its
+   flow: beside the player list, over the view's bottom left, just above the round strip, so a
+   line coming or going moves nothing and the list keeps its height. Empty (no line on screen,
+   or the setting off) the slot draws nothing. */
+.chat {
+  position: absolute;
+  left: calc(100% + var(--space-3));
+  bottom: 0;
+  width: min(calc(var(--hud-size) * 27), 30vw);
+  pointer-events: none;
+}
+
+.chat:empty {
+  display: none;
+}
+
+/* The chat drawer (components/hud/ChatDrawer): down the right of the view, under the camera
+   row and above the round strip and the transport, which stay usable. Over the killfeed, the
+   round feed and the card while open; under the scoreboard and the highlights panel. Closed,
+   the slot draws nothing. */
+.chatDrawer {
+  position: absolute;
+  top: calc(2 * var(--space-3) + var(--cam-h));
+  right: var(--space-3);
+  bottom: calc(var(--transport-height) + var(--strip-height) + var(--space-3));
+  z-index: 4;
+  width: min(calc(var(--hud-size) * 24), calc(100% - 2 * var(--space-3)));
+  pointer-events: none;
+}
+
+.chatDrawer:empty {
+  display: none;
+}
+
 .pov {
   position: absolute;
   inset: 0;
@@ -319,12 +353,30 @@
   visibility: hidden;
 }
 
-/* The brand and the "Players" button at the bottom left. */
+/* The brand and the "Players" button at the bottom left, the chat's lines over them. */
 .view[data-narrow='true'] .left {
   top: auto;
   left: var(--space-2);
   bottom: calc(var(--transport-height) + var(--strip-height) + var(--space-2));
   max-width: calc(50% - var(--space-2));
+}
+
+/* Narrow, the chat's lines are in the column, over the match line, within its half of the
+   screen and clear of the killfeed. */
+.view[data-narrow='true'] .chat {
+  position: static;
+  width: auto;
+  max-width: 100%;
+}
+
+/* The chat drawer across the screen, under the camera row, down to the round strip: the
+   transport under it stays usable. */
+.view[data-narrow='true'] .chatDrawer {
+  top: calc(2 * var(--space-2) + var(--cam-h));
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: calc(var(--transport-height) + var(--strip-height) + var(--space-2));
+  width: auto;
 }
 
 /* The killfeed over the compact card at the bottom right. */

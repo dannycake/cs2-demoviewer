@@ -12,6 +12,7 @@ import {
   GEAR,
   type Grenade,
   type GroundItem,
+  type ChatLine,
   type InventoryChange,
   type MapEntity,
   type MapEntityChange,
@@ -135,6 +136,7 @@ export function parsePack(bytes: Uint8Array): Pack {
   let mapEntities: MapEntities | undefined;
   let groundRuns: GroundRun[] | undefined;
   let ground: GroundItem[] | undefined;
+  let chat: ChatLine[] | undefined;
 
   const once = <T>(slot: T | undefined, tag: string): void => {
     if (slot !== undefined) throw new PackError(`duplicate ${tag} section`);
@@ -189,6 +191,10 @@ export function parsePack(bytes: Uint8Array): Pack {
         once(inventory, tag);
         inventory = checkInventory(json(tag, payload));
         break;
+      case 'CHT1':
+        once(chat, tag);
+        chat = checkChat(header, payload);
+        break;
       case 'ENT1':
         once(mapEntities, tag);
         mapEntities = checkMapEntities(json(tag, payload));
@@ -231,6 +237,7 @@ export function parsePack(bytes: Uint8Array): Pack {
     entities: mapEntities?.entities ?? [],
     entityChanges: mapEntities?.changes ?? [],
     ground: ground ?? [],
+    chat: chat ?? chatFromEvents(header, events),
   };
   validate(pack, grenades);
   return pack;
@@ -292,6 +299,82 @@ function checkInventory(v: unknown): InventoryChange[] {
     }
   });
   return v as InventoryChange[];
+}
+
+/**
+ * The `CHT1` lines, or none: a replay never fails to load because of its chat, so a section
+ * that is not a JSON array of well-formed lines (a round or player out of range, lines out of
+ * tick order) is dropped whole. A duplicate section still throws, in the caller.
+ */
+function checkChat(
+  header: MatchHeader | undefined,
+  payload: Uint8Array
+): ChatLine[] {
+  let v: unknown;
+  try {
+    v = JSON.parse(utf8.decode(payload));
+  } catch {
+    return [];
+  }
+  if (!header || !Array.isArray(v)) return [];
+  let last = -Infinity;
+  for (const c of v) {
+    if (
+      !isObject(c) ||
+      !isU16(c.round) ||
+      c.round >= header.rounds.length ||
+      !isI32(c.tick) ||
+      c.tick < last ||
+      (c.kind !== 'say' && c.kind !== 'server') ||
+      !isU8(c.player) ||
+      (c.player !== 255 && c.player >= header.players.length) ||
+      (c.channel !== null &&
+        c.channel !== 'all' &&
+        c.channel !== 'ct' &&
+        c.channel !== 't' &&
+        c.channel !== 'spec') ||
+      typeof c.dead !== 'boolean' ||
+      typeof c.text !== 'string'
+    ) {
+      return [];
+    }
+    last = c.tick;
+  }
+  return v as ChatLine[];
+}
+
+/** Control characters and bidi embedding, override and isolate controls (as the server's `clean_text`). */
+// eslint-disable-next-line no-control-regex
+const CHAT_DROPPED = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * A pack from before `CHT1`: its typed lines are the `chat_message` events. A sender who is
+ * not a player index (null) is player 255; the channel and the dead flag are unknown.
+ */
+function chatFromEvents(h: MatchHeader, events: PackEvent[]): ChatLine[] {
+  const lines: ChatLine[] = [];
+  for (const e of events) {
+    if (e.kind !== 'chat_message') continue;
+    const text = String(e.data.chat_message ?? '')
+      .replace(CHAT_DROPPED, '')
+      .trimEnd();
+    if (text === '') continue;
+    let round = 0;
+    h.rounds.forEach((r, i) => {
+      if (r.start_tick <= e.tick) round = i;
+    });
+    const p = e.data.user_idx;
+    lines.push({
+      round,
+      tick: e.tick,
+      kind: 'say',
+      player: typeof p === 'number' ? p : 255,
+      channel: null,
+      dead: false,
+      text,
+    });
+  }
+  return lines.sort((a, b) => a.tick - b.tick);
 }
 
 /** The `ENT1` payload. */

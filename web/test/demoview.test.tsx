@@ -291,6 +291,56 @@ describe('the site bar over the viewer', () => {
     );
   });
 
+  it('draws the chat over the view, but not over the full radar on a wide screen', async () => {
+    const p = pack();
+    const tick = p.header.rounds[0].start_tick + 100;
+    p.chat = [
+      {
+        round: 0,
+        tick,
+        kind: 'say',
+        player: 0,
+        channel: 'all',
+        dead: false,
+        text: 'rotate now',
+      },
+    ];
+    server.packs.set('demo1', p);
+    render(<DemoView demoId="demo1" />);
+    await waitFor(() => expect(playbackStore.getState().pack).not.toBeNull());
+    act(() => playbackStore.getState().seekTick(tick + 10));
+    const log = () => screen.queryByRole('log', { name: 'Chat' });
+    expect(log()?.textContent).toBe('player1: rotate now');
+    act(() => playbackStore.getState().setRadar(true));
+    expect(screen.getByTestId('radar-full')).toBeTruthy();
+    expect(log()).toBeNull();
+    // Narrow (a phone, which opens on the radar), the lines stay, over the match line. The
+    // narrow layout measures the transport, which jsdom has no ResizeObserver for.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const width = window.innerWidth;
+    try {
+      act(() => {
+        window.innerWidth = 400;
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(log()?.textContent).toBe('player1: rotate now');
+    } finally {
+      act(() => {
+        window.innerWidth = width;
+        window.dispatchEvent(new Event('resize'));
+      });
+      vi.unstubAllGlobals();
+    }
+    act(() => playbackStore.getState().setRadar(false));
+    expect(log()?.textContent).toBe('player1: rotate now');
+  });
+
   it('is not drawn with ?hud=0, the 3D view alone', async () => {
     window.history.replaceState(null, '', '/d/demo1?hud=0');
     render(<DemoView demoId="demo1" />);

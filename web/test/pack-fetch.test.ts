@@ -1,6 +1,11 @@
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { fetchPack, PackLoadError, packTransferables } from '../src/pack/fetch';
+import {
+  fetchPack,
+  PackLoadError,
+  packTransferables,
+  packUrl,
+} from '../src/pack/fetch';
 import { buildPack, type BuildOptions } from './helpers/build-pack';
 
 const OPTS: BuildOptions = {
@@ -168,5 +173,14 @@ describe('packTransferables', () => {
     // Detached in the sender: moved, not copied.
     expect(pack.rounds[0].players[1].x.length).toBe(0);
     expect(pack.rounds[1].players[0].money.length).toBe(0);
+  });
+});
+
+describe('packUrl', () => {
+  it('adds the parse generation as ?g= only when given', () => {
+    expect(packUrl('abc', 1)).toBe('/api/demos/abc/pack?g=1');
+    expect(packUrl('abc', 0)).toBe('/api/demos/abc/pack?g=0');
+    expect(packUrl('abc', undefined)).toBe('/api/demos/abc/pack');
+    expect(packUrl('a/b')).toBe('/api/demos/a%2Fb/pack');
   });
 });

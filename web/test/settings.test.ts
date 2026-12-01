@@ -28,6 +28,7 @@ describe('settings', () => {
       nameTags: true,
       autoKillcam: false,
       roundSummary: true,
+      chat: true,
       volume: 0.6,
       muted: false,
     });
@@ -177,5 +178,16 @@ describe('settings', () => {
     const s = createSettingsStore(null);
     s.getState().set({ labels: false });
     expect(s.getState().settings.labels).toBe(false);
+  });
+
+  it('reads a stored chat flag, and true when it is missing', () => {
+    const off = createSettingsStore(
+      memory({ [SETTINGS_KEY]: JSON.stringify({ chat: false }) })
+    );
+    expect(off.getState().settings.chat).toBe(false);
+    const missing = createSettingsStore(
+      memory({ [SETTINGS_KEY]: JSON.stringify({ labels: false }) })
+    );
+    expect(missing.getState().settings.chat).toBe(true);
   });
 });

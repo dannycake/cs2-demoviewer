@@ -3,8 +3,9 @@ use std::io::{self, Write};
 use flate2::{write::GzEncoder, Compression};
 
 use crate::format::{
-    GrenadeMeta, GroundRun, MapEntitiesRef, ENT1, EVT1, GNB1, GND1, GRB1, GRENADE_SAMPLE_BYTES,
-    GRN1, GROUND_KEY_BYTES, HDR1, INV1, MAGIC, TRACK2_SAMPLE_BYTES, TRACK_SAMPLE_BYTES, TRK1, TRK2,
+    GrenadeMeta, GroundRun, MapEntitiesRef, CHT1, ENT1, EVT1, GNB1, GND1, GRB1,
+    GRENADE_SAMPLE_BYTES, GRN1, GROUND_KEY_BYTES, HDR1, INV1, MAGIC, TRACK2_SAMPLE_BYTES,
+    TRACK_SAMPLE_BYTES, TRK1, TRK2,
 };
 use crate::types::{validate, GroundItem, Match, PACK_VERSION};
 
@@ -69,6 +70,9 @@ pub fn write_limited(m: &Match, w: &mut dyn Write, max_bytes: u64) -> io::Result
             .collect();
         section(&mut gz, GND1, &serde_json::to_vec(&metas)?)?;
         section(&mut gz, GNB1, &ground_keys(m.ground.len(), &runs))?;
+    }
+    if !m.chat.is_empty() {
+        section(&mut gz, CHT1, &serde_json::to_vec(&m.chat)?)?;
     }
     gz.inner.finish()?.flush()
 }

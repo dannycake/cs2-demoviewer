@@ -108,3 +108,26 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Chat, wide: the word and its key, or under 1366 px its glyph alone, so the row stays as short
+   as it was before Chat joined it and the round bar keeps its place beside it at 1280 px
+   (DemoView's `data-stack`). */
+.wordy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+
+.tight {
+  display: none;
+}
+
+@media (max-width: 1365px) {
+  .bar:not([data-compact='true']) .wordy {
+    display: none;
+  }
+
+  .bar:not([data-compact='true']) .tight {
+    display: inline-flex;
+  }
+}

@@ -4,12 +4,12 @@ use flate2::read::GzDecoder;
 use serde::de::DeserializeOwned;
 
 use crate::format::{
-    GrenadeMeta, GroundRun, MapEntities, ENT1, EVT1, GNB1, GND1, GRB1, GRENADE_SAMPLE_BYTES, GRN1,
-    GROUND_KEY_BYTES, HDR1, INV1, MAGIC, TRACK2_SAMPLE_BYTES, TRACK_SAMPLE_BYTES, TRK1, TRK2,
+    GrenadeMeta, GroundRun, MapEntities, CHT1, ENT1, EVT1, GNB1, GND1, GRB1, GRENADE_SAMPLE_BYTES,
+    GRN1, GROUND_KEY_BYTES, HDR1, INV1, MAGIC, TRACK2_SAMPLE_BYTES, TRACK_SAMPLE_BYTES, TRK1, TRK2,
 };
 use crate::types::{
-    validate, Event, GrenadeTrack, GroundItem, InventoryChange, Match, MatchHeader, PlayerTrack,
-    RoundTracks, PACK_VERSION,
+    validate, ChatLine, Event, GrenadeTrack, GroundItem, InventoryChange, Match, MatchHeader,
+    PlayerTrack, RoundTracks, PACK_VERSION,
 };
 
 /// Reads a gzip'd DVPK pack. Malformed input yields `InvalidData` (or `UnexpectedEof` when
@@ -39,6 +39,7 @@ pub fn read(r: &mut dyn Read) -> io::Result<Match> {
     let mut map_entities: Option<MapEntities> = None;
     let mut ground_runs: Option<Vec<GroundRun>> = None;
     let mut ground: Option<Vec<GroundItem>> = None;
+    let mut chat: Option<Vec<ChatLine>> = None;
 
     while let Some((tag, len)) = next_section(&mut gz)? {
         match tag {
@@ -75,6 +76,7 @@ pub fn read(r: &mut dyn Read) -> io::Result<Match> {
             ENT1 => set_once(&mut map_entities, tag, || {
                 json(&payload(&mut gz, tag, len)?)
             })?,
+            CHT1 => set_once(&mut chat, tag, || json(&payload(&mut gz, tag, len)?))?,
             GND1 => set_once(&mut ground_runs, tag, || json(&payload(&mut gz, tag, len)?))?,
             GNB1 => {
                 let runs = ground_runs
@@ -102,6 +104,7 @@ pub fn read(r: &mut dyn Read) -> io::Result<Match> {
         map_entities: map_entities.entities,
         map_changes: map_entities.changes,
         ground: ground.unwrap_or_default(),
+        chat: chat.unwrap_or_default(),
     };
     validate(&m).map_err(invalid)?;
     Ok(m)

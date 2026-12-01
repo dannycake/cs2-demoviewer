@@ -806,6 +806,7 @@ function makePack(): Pack {
     events,
     grenades: [],
     inventory: [],
+    chat: [],
     entities: [],
     entityChanges: [],
     ground: [],

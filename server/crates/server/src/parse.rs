@@ -1,6 +1,7 @@
 //! Demo → [`Match`]: runs the vendored demoparser over a CS2 demo and adapts its output to
 //! the DVPK pack types.
 
+mod chat;
 mod events;
 mod grenades;
 mod props;
@@ -304,6 +305,8 @@ fn build(bytes: &[u8]) -> Result<Match, ParseError> {
         })
         .map_or(i32::MAX, |e| e.tick);
     let events = events::convert(&game_events, first_tick, last_tick, &index);
+    // Chat covers the whole demo, warmup and the end-of-match screen too.
+    let chat = chat::build(&game_events, &header.rounds, &index);
     let grenades = grenades::build(
         &out.projectiles,
         &game_events,
@@ -327,5 +330,6 @@ fn build(bytes: &[u8]) -> Result<Match, ParseError> {
         map_entities: world.entities,
         map_changes: world.changes,
         ground: world.ground,
+        chat,
     })
 }

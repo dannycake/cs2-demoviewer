@@ -4,13 +4,15 @@
 // POV); picking a player turns it off.
 // "Radar" swaps the 3D view for the full-screen radar; a camera mode swaps back.
 // "Highlights" opens and closes the highlights panel (`H`), which hangs under this row.
+// "Chat" opens and closes the chat drawer (`Y`), the match's whole chat down the right.
 // "Share" hands on a link to this moment (`ShareButton`). Compact (the narrow layout), the
-// buttons drop their keys and close up, and Highlights and Share are glyphs, so the row fits
-// a phone's width; their names stay for screen readers.
+// buttons drop their keys and close up, and Highlights, Chat and Share are glyphs, so the row
+// fits a phone's width; their names stay for screen readers. Wide but under 1366 px, Chat is
+// its glyph alone, so the row it lengthened stays clear of the round bar at 1280 px.
 
 import type { CameraMode } from '../sim/follow';
 import { playbackStore, usePlayback } from '../state/store';
-import { Star } from './hud/icons';
+import { ChatBubble, Star } from './hud/icons';
 import styles from './CameraBar.module.css';
 import ShareButton from './ShareButton';
 
@@ -24,6 +26,7 @@ export default function CameraBar({ compact = false }: { compact?: boolean }) {
   const director = usePlayback((s) => s.director);
   const radar = usePlayback((s) => s.radar);
   const highlights = usePlayback((s) => s.highlights);
+  const chat = usePlayback((s) => s.chatOpen);
   const hasPack = usePlayback((s) => s.pack !== null);
   const hasPlayers = usePlayback(
     (s) => (s.pack?.header.players.length ?? 0) > 0
@@ -93,6 +96,33 @@ export default function CameraBar({ compact = false }: { compact?: boolean }) {
           <>
             Highlights
             <kbd className={styles.key}>H</kbd>
+          </>
+        )}
+      </button>
+      <button
+        type="button"
+        className={`${styles.button} ${styles.toggle}`}
+        aria-pressed={chat}
+        disabled={!hasPack}
+        title="Chat of the match (Y)"
+        aria-label={compact ? undefined : 'Chat'}
+        onClick={() => playbackStore.getState().toggleChat()}
+      >
+        {compact ? (
+          <>
+            <ChatBubble />
+            <span className={styles.srOnly}>Chat</span>
+          </>
+        ) : (
+          <>
+            {/* Its glyph where the word would push the row into the round bar (the CSS). */}
+            <span className={styles.wordy}>
+              Chat
+              <kbd className={styles.key}>Y</kbd>
+            </span>
+            <span className={styles.tight} aria-hidden="true">
+              <ChatBubble />
+            </span>
           </>
         )}
       </button>

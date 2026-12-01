@@ -81,6 +81,8 @@ export interface PlaybackState {
   reel: Reel | null;
   /** The highlights panel is open (`H`); closed with no pack and by a new one. */
   highlights: boolean;
+  /** The chat drawer is open (`Y`); closed by default, with no pack and by a new one. */
+  chatOpen: boolean;
   quality: Quality;
   qualityFrom: QualityFrom;
   assetsMissing: boolean;
@@ -146,6 +148,8 @@ export interface PlaybackActions {
   killcam(kill?: Kill): void;
   /** Opens or closes the highlights panel; stays closed without a pack. */
   setHighlights(on: boolean): void;
+  /** Opens the chat drawer, or closes it; stays closed without a pack. */
+  toggleChat(): void;
   /** The viewer's choice: applied and saved. Ignores anything but a preset. */
   setQuality(q: Quality): void;
   /**
@@ -340,6 +344,7 @@ const IDLE = {
   radar: false,
   reel: null,
   highlights: false,
+  chatOpen: false,
 } satisfies Partial<PlaybackState>;
 
 export function createPlaybackStore(
@@ -429,6 +434,7 @@ export function createPlaybackStore(
           radar: false,
           reel: null,
           highlights: false,
+          chatOpen: false,
           // A followed player the pack does not have gives way to its first player.
           follow: keep ? s.follow : players > 0 ? 0 : null,
           followPinned: keep && s.followPinned,
@@ -592,6 +598,11 @@ export function createPlaybackStore(
 
       setHighlights(on) {
         set({ highlights: on && get().pack !== null });
+      },
+
+      toggleChat() {
+        const s = get();
+        set({ chatOpen: !s.chatOpen && s.pack !== null });
       },
 
       setQuality(q) {

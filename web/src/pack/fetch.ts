@@ -18,6 +18,12 @@ export class PackLoadError extends Error {
   }
 }
 
+/** The pack's URL; `gen` (the summary's parse generation) keeps a cached older pack from being served. */
+export function packUrl(demoId: string, gen?: number): string {
+  const url = `/api/demos/${encodeURIComponent(demoId)}/pack`;
+  return gen === undefined ? url : `${url}?g=${gen}`;
+}
+
 /**
  * Fetches a pack, reporting bytes received, then inflates (if still gzip) and parses it.
  * `total` is null when unknown: with `Content-Encoding: gzip` the browser hands over the

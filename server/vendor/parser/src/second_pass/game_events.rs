@@ -1057,6 +1057,8 @@ impl<'a> SecondPassParser<'a> {
             data: Some(Variant::String(chat_msg.param2().to_owned())),
             name: "chat_message".to_string(),
         });
+        // demoviewer patch: keep the channel (`Cstrike_Chat_All`, `Cstrike_Chat_AllDead`, ...), so the replay can tell all chat from team chat and a dead sender.
+        fields.extend(chat_channel_field(&chat_msg));
         fields.push(EventField {
             data: Some(Variant::I32(self.tick)),
             name: "tick".to_string(),
@@ -1540,6 +1542,46 @@ impl<'a> SecondPassParser<'a> {
                 events.push(GameEventInfo::WeaponCreateDefIdxNew((result.clone(), entity.entity_id, fi.prop_id)));
             }
         }
+    }
+}
+
+// demoviewer patch: the `chat_channel` field of a chat message, omitted when the message has no `messagename`.
+fn chat_channel_field(msg: &CUserMessageSayText2) -> Option<EventField> {
+    msg.messagename.as_ref().map(|name| EventField {
+        data: Some(Variant::String(name.clone())),
+        name: "chat_channel".to_string(),
+    })
+}
+
+#[cfg(test)]
+mod chat_channel_tests {
+    use super::chat_channel_field;
+    use crate::second_pass::variants::Variant;
+    use csgoproto::CUserMessageSayText2;
+    use prost::Message;
+
+    // A SecondPassParser cannot be built in a unit test (it needs a whole FirstPassOutput), so this
+    // covers the field the handler adds, from a message decoded off the wire; the golden test in
+    // the server crate covers the handler itself.
+    #[test]
+    fn channel_is_kept_from_messagename() {
+        let msg = CUserMessageSayText2 {
+            entityindex: Some(1),
+            chat: Some(true),
+            messagename: Some("Cstrike_Chat_AllDead".into()),
+            param2: Some("hello there".into()),
+            ..Default::default()
+        };
+        let msg = CUserMessageSayText2::decode(msg.encode_to_vec().as_slice()).unwrap();
+        let f = chat_channel_field(&msg).unwrap();
+        assert_eq!(f.name, "chat_channel");
+        assert_eq!(f.data, Some(Variant::String("Cstrike_Chat_AllDead".into())));
+        assert_eq!(msg.param2(), "hello there");
+    }
+
+    #[test]
+    fn channel_is_omitted_without_messagename() {
+        assert!(chat_channel_field(&CUserMessageSayText2::default()).is_none());
     }
 }
 

@@ -1,7 +1,7 @@
 //! Background work queued at startup, behind user work ([`Jobs::enqueue_background`]): a match
-//! summarized before ranks is parsed again from its kept original, and a share-code match kept
-//! without its original is fetched again while Valve still keeps the replay
-//! ([`REPLAY_WINDOW`]), so its original is kept too.
+//! parsed before the current [`PARSE_GEN`] is parsed again from its kept original, and a
+//! share-code match kept without its original is fetched again while Valve still keeps the
+//! replay ([`REPLAY_WINDOW`]), so its original is kept too.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::errors::blocking;
 use crate::jobs::{Job, Jobs};
+use crate::matches::PARSE_GEN;
 use crate::sharecode;
 use crate::store::{Source, Status, Store};
 
@@ -66,7 +67,7 @@ fn plan(store: &Store, now: u64) -> Vec<Job> {
             .matches()
             .all()
             .into_iter()
-            .filter(|s| s.mode.is_none() && store.has_original(&s.sha256))
+            .filter(|s| s.parse_gen < PARSE_GEN && store.has_original(&s.sha256))
             .map(|s| Job::Reparse {
                 sha: s.sha256.clone(),
             }),

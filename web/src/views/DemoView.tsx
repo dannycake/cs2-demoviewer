@@ -2,22 +2,24 @@
 // downloading / parsing), loads the pack in the worker, hands it to the store, applies the
 // URL's moment (`?r=&t=&cam=&p=`; the viewport places Free's `at`) and checks the map has
 // assets. The viewport fills the window (or the full radar does, on `R`); the minimap and
-// the player list sit on the left, the round bar top
-// centre with a reel's banner under it (or, at a round's end, its summary), the camera bar
-// top right with the highlights panel under it, the round feed and the followed player's
-// card bottom right, and the transport bar at the bottom. With the setting on, a kill cam
-// plays after each death of the followed player. `?hud=0` draws the viewport alone (and the
-// loading or error panel), to measure what the HUD costs.
+// the player list sit on the left, with the match's typed chat fading in beside the column's
+// foot; the round bar top centre with a reel's banner under it (or, at a round's end, its
+// summary), the camera bar top right with the highlights panel under it, the chat drawer
+// (`Y`) down the right under the camera row when open, the round feed and
+// the followed player's card bottom right, and the transport bar at the bottom. With the
+// setting on, a kill cam plays after each death of the followed player. `?hud=0` draws the
+// viewport alone (and the loading or error panel), to measure what the HUD costs.
 //
 // The HUD lays out from `useHudLayout()`. Narrow (a phone, either way up: `state/device`), the
 // camera row has the top right to itself; the round bar, a reel's banner and the summary go
 // under it (held upright) or to the top left (on its side); the killfeed takes the round
 // feed's place over the compact card; the player list is a "Players" button at the bottom
-// left that opens a sheet; and the transport wraps onto rows of its own, so what sits above it
-// is placed from its measured height. A phone opens on the full radar unless the link names a
-// camera: the 3D view, three.js and the scene with it, is a chunk of its own that loads when the
-// 3D view first shows, and the world and the player models load then. Anywhere else the 3D view
-// loads as the demo opens, beside the pack.
+// left that opens a sheet, with the chat's lines, fewer and smaller, over it; and the
+// transport wraps onto rows of its own, so what sits above it is placed from its measured
+// height. A phone opens on the full radar unless the link names a camera: the 3D view,
+// three.js and the scene with it, is a chunk of its own that loads when the 3D view first
+// shows, and the world and the player models load then. Anywhere else the 3D view loads as the
+// demo opens, beside the pack.
 //
 // Until the match can be watched, the screen holds one panel and no HUD: what the server is
 // doing, the pack's bytes (of its size, with a bar, where the server says it), then the 3D view's
@@ -52,6 +54,9 @@ import CameraBar from '../components/CameraBar';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Hud from '../components/Hud';
 import Brand from '../components/hud/Brand';
+import ChatDrawer from '../components/hud/ChatDrawer';
+import ChatLines from '../components/hud/ChatLines';
+import { CHAT_NARROW_LINES } from '../components/hud/chat-model';
 import Digits from '../components/hud/Digits';
 import { mapName } from '../components/hud/models';
 import { WEAPON_SPRITE } from '../components/hud/weapon-sprite';
@@ -293,7 +298,10 @@ export default function DemoView({ demoId }: { demoId: string }) {
       const pack = await loadPack(
         demoId,
         (loaded, total) => store.setState({ progress: { loaded, total } }),
-        ac.signal
+        ac.signal,
+        typeof last.summary?.parseGen === 'number'
+          ? last.summary.parseGen
+          : undefined
       );
       if (ac.signal.aborted) return;
       store.getState().setPack(pack);
@@ -334,8 +342,7 @@ export default function DemoView({ demoId }: { demoId: string }) {
   const summary = demo?.summary ?? null;
   const shownMap = map ?? demo?.map;
   useEffect(() => {
-    if (summary)
-      document.title = pageTitle(matchPageTitle(summary));
+    if (summary) document.title = pageTitle(matchPageTitle(summary));
     else if (shownMap) document.title = pageTitle(shownMap);
   }, [summary, shownMap]);
 
@@ -429,6 +436,19 @@ export default function DemoView({ demoId }: { demoId: string }) {
   }, [narrow, hud, live]);
   /** Narrow, the open scoreboard takes the room the player card had. */
   const scoreboardOpen = useScoreboard((s) => s.held || s.pinned);
+
+  // The fading chat lines, first in the left column: wide, out of its flow, beside the
+  // column's foot over the view (DemoView.module.css); narrow, over the match line and the
+  // "Players" button. Wide, none over the full radar, which fills the window; narrow, where a
+  // phone opens on it, they keep their place over the match line, under the radar's map.
+  const chat =
+    radar && !narrow ? null : (
+      <div className={styles.chat}>
+        <Guard name="the chat">
+          <ChatLines max={narrow ? CHAT_NARROW_LINES : undefined} />
+        </Guard>
+      </div>
+    );
 
   let overlay: ReactNode = null;
   let notice: Notice | null = null;
@@ -550,6 +570,7 @@ export default function DemoView({ demoId }: { demoId: string }) {
               </Guard>
             </div>
             <div className={styles.left}>
+              {chat}
               {minimap && layout.minimap && !radar && hasPack && (
                 <Guard name="the minimap">
                   <Radar mode="mini" />
@@ -614,6 +635,11 @@ export default function DemoView({ demoId }: { demoId: string }) {
               </div>
               <Guard name="the transport">
                 <Transport ref={bar} />
+              </Guard>
+            </div>
+            <div className={styles.chatDrawer}>
+              <Guard name="the chat drawer">
+                <ChatDrawer />
               </Guard>
             </div>
             <div className={styles.scoreboard}>

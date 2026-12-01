@@ -956,6 +956,28 @@ async fn pack_is_409_until_done_then_served_with_cache_headers() {
     assert_eq!(body, packed);
 }
 
+/// `?g=` is a cache-buster for the generation the page was rendered with: whatever it holds, the
+/// route serves the pack.
+#[tokio::test]
+async fn the_pack_route_ignores_the_generation_query() {
+    let (h, _rx) = stub(40 * KB as u64);
+    let id = Store::new_id();
+    h.store.create(&id);
+    let sha = "cd".repeat(32);
+    let mut packed = Vec::new();
+    demoviewer_pack::write(&tiny_match("de_nuke"), &mut packed).unwrap();
+    std::fs::write(h.store.pack_path(&sha), &packed).unwrap();
+    h.store.update(&id, |r| {
+        r.status = Status::Done;
+        r.sha256 = Some(sha.clone());
+    });
+    for q in ["g=999", "g="] {
+        let (status, _, body) = call(&h.app, get(&format!("/api/demos/{id}/pack?{q}"))).await;
+        assert_eq!(status, StatusCode::OK, "?{q}");
+        assert_eq!(body, packed, "?{q}");
+    }
+}
+
 #[tokio::test]
 async fn a_done_demo_whose_pack_was_evicted_reports_expired() {
     let (h, _rx) = stub(40 * KB as u64);

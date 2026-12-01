@@ -511,6 +511,62 @@ describe('reel keys', () => {
     expect(store.getState().highlights).toBe(false);
   });
 
+  it('Y maps by code and by key to the chat drawer', () => {
+    expect(keyAction(key('KeyY', 'y'))).toEqual({ kind: 'chat' });
+    expect(keyAction(key('KeyY', 'Y'))).toEqual({ kind: 'chat' });
+    // The physical key on another layout (QWERTZ's Z), and the letter where the code is unknown.
+    expect(keyAction(key('KeyY', 'z'))).toEqual({ kind: 'chat' });
+    expect(keyAction(key('', 'y'))).toEqual({ kind: 'chat' });
+    expect(keyAction(key('', 'Y'))).toEqual({ kind: 'chat' });
+    expect(keyAction({ ...key('KeyY', 'y'), ctrlKey: true })).toBeNull();
+  });
+
+  it('Y opens and closes the chat drawer, once per press, with a pack', () => {
+    const empty = createPlaybackStore({ storage: null });
+    expect(handleKey(key('KeyY', 'y'), empty)).toBe(false);
+    expect(empty.getState().chatOpen).toBe(false);
+    const store = reelStore();
+    expect(store.getState().chatOpen).toBe(false);
+    expect(handleKey(key('KeyY', 'y'), store)).toBe(true);
+    expect(store.getState().chatOpen).toBe(true);
+    expect(handleKey({ ...key('KeyY', 'y'), repeat: true }, store)).toBe(true);
+    expect(store.getState().chatOpen).toBe(true);
+    expect(handleKey(key('KeyY', 'y'), store)).toBe(true);
+    expect(store.getState().chatOpen).toBe(false);
+  });
+
+  it('Escape closes the highlights, then leaves the reel, then closes the chat drawer', () => {
+    const store = reelStore();
+    store.getState().toggleChat();
+    expect(handleKey(key('Escape', 'Escape'), store)).toBe(true);
+    expect(store.getState().chatOpen).toBe(false);
+    expect(handleKey(key('Escape', 'Escape'), store)).toBe(false);
+
+    store.getState().killcam();
+    store.getState().toggleChat();
+    store.getState().setHighlights(true);
+    expect(handleKey(key('Escape', 'Escape'), store)).toBe(true);
+    expect(store.getState()).toMatchObject({
+      highlights: false,
+      chatOpen: true,
+    });
+    expect(store.getState().reel).not.toBeNull();
+    // A held Escape that closed the highlights neither leaves the reel nor closes the drawer.
+    expect(handleKey({ ...key('Escape', 'Escape'), repeat: true }, store)).toBe(
+      true
+    );
+    expect(store.getState().reel).not.toBeNull();
+    expect(store.getState().chatOpen).toBe(true);
+    // A reel playing with the drawer open: Escape leaves the reel, and the drawer stays open.
+    expect(handleKey(key('Escape', 'Escape'), store)).toBe(true);
+    expect(store.getState().reel).toBeNull();
+    expect(store.getState().chatOpen).toBe(true);
+    // Then it closes the drawer.
+    expect(handleKey(key('Escape', 'Escape'), store)).toBe(true);
+    expect(store.getState().chatOpen).toBe(false);
+    expect(handleKey(key('Escape', 'Escape'), store)).toBe(false);
+  });
+
   it('Escape closes the highlights first, then leaves the reel, then passes through', () => {
     const store = reelStore();
     expect(handleKey(key('Escape', 'Escape'), store)).toBe(false);

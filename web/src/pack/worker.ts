@@ -2,11 +2,13 @@
 // transfers the typed arrays' buffers back. Started by `loadPack` in client.ts.
 
 import { messageOf } from '../errors';
-import { fetchPack, PackLoadError, packTransferables } from './fetch';
+import { fetchPack, PackLoadError, packTransferables, packUrl } from './fetch';
 import type { Pack } from './types';
 
 export interface PackRequest {
   demoId: string;
+  /** The summary's parse generation; the pack is fetched with `?g=<gen>`. */
+  gen?: number;
 }
 
 export type PackReply =
@@ -19,7 +21,7 @@ function reply(msg: PackReply, transfer: Transferable[] = []): void {
 }
 
 self.onmessage = async (e: MessageEvent<PackRequest>) => {
-  const url = `/api/demos/${encodeURIComponent(e.data.demoId)}/pack`;
+  const url = packUrl(e.data.demoId, e.data.gen);
   try {
     const pack = await fetchPack(url, (loaded, total) => {
       reply({ type: 'progress', loaded, total });

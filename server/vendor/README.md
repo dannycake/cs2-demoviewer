@@ -26,4 +26,8 @@ One patch fixes an upstream bug:
 
 - `parser/src/second_pass/entities.rs`: in needed-props mode (upstream `07c44440`), `update_entity_needed` and `apply_baseline_needed` run `gather_extra_info` after every update that has a field path, as the full decode (`update_entity`) does, where upstream ran it only when a needed value was decoded (or on a create). Two player controllers can claim one steamid and pawn, and the one gathered last owns the player row. Gathering on needed values only let the stale controller keep it: in a matchmaking Dust II one player's money read that controller's $800 from each chunk's full packet until the player's money next changed (up to 40 s), and $0 in the first second of the demo. `crates/server/tests/golden_dust2_fixed8.rs` checks two of those samples.
 
+One patch keeps a field upstream drops:
+
+- `parser/src/second_pass/game_events.rs`: `create_custom_event_chat_message` adds `chat_channel` (the message's `messagename`, e.g. `Cstrike_Chat_All`, `Cstrike_Chat_AllDead`) after `chat_message`, and omits it when the message has none. The replay's chat needs it to tell all chat from team chat and a dead sender. `chat_channel_field` builds it and has unit tests.
+
 Not patched, because it cannot be reached from the server's inputs: `second_pass/usercmd_delta.rs` `decode_repeated` resizes to a count read from the stream, but it runs only when a `usercmd`/button prop is requested (`parse_usercmd`), and the server requests none.

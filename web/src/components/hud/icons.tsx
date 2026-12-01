@@ -1,5 +1,5 @@
 // The HUD's own glyphs, drawn for this app at 16 units: killfeed badges, round-strip reasons,
-// the bits of the player card, and the narrow camera bar's Highlights and Share. Stroked in
+// the bits of the player card, and the narrow camera bar's Highlights, Chat and Share. Stroked in
 // currentColor.
 
 import type { SVGProps } from 'react';
@@ -150,6 +150,16 @@ export function Star(p: P) {
   return (
     <Glyph {...p}>
       <path d="m8 1.8 1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6Z" />
+    </Glyph>
+  );
+}
+
+/** A speech bubble with lines of text: the chat drawer. */
+export function ChatBubble(p: P) {
+  return (
+    <Glyph {...p}>
+      <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2Z" />
+      <path d="M5 6h6M5 8h4" />
     </Glyph>
   );
 }

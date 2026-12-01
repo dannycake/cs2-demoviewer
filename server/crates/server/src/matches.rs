@@ -27,6 +27,13 @@ pub const MAX_NAME_CHARS: usize = 128;
 /// version is summarized again from its pack at startup ([`upgrade_summaries`]).
 pub const SUMMARY_VERSION: u8 = 4;
 
+/// What a parse brings, counted up whenever a parse learns more a stored match lacks: a match
+/// of an older generation is parsed again from its kept original at startup
+/// ([`crate::background`]), and the web asks for its pack by this number so a cached older
+/// pack is not served. 1: the replay's chat. A summary rewritten from its pack
+/// ([`upgrade_summaries`]) keeps the generation of the parse that made that pack.
+pub const PARSE_GEN: u8 = 1;
+
 /// The most rounds whose winners and halves a summary keeps: a real match has a few dozen, and a
 /// crafted demo's thousands would only make its summary, and every card drawn from it, larger.
 pub const MAX_SUMMARY_ROUNDS: usize = 300;
@@ -74,6 +81,9 @@ pub struct MatchSummary {
     /// The [`SUMMARY_VERSION`] that wrote it; 0 before versions.
     #[serde(default)]
     pub version: u8,
+    /// The [`PARSE_GEN`] of the parse that wrote the match's pack; 0 before generations.
+    #[serde(default)]
+    pub parse_gen: u8,
     /// The matchmaking mode, from the players' rank types ([`game_mode`]); `None` for a pack
     /// from before ranks.
     #[serde(default)]
@@ -420,6 +430,7 @@ pub fn summarize(m: &Match, faceit_match: bool) -> MatchSummary {
         round_winners: round_winners(h),
         swaps,
         version: SUMMARY_VERSION,
+        parse_gen: PARSE_GEN,
         mode: Some(mode_of(&h.server_name, faceit_match, &h.players)),
         event: None,
         teams: None,
@@ -963,6 +974,8 @@ fn upgrade_summary(store: &Store, old: &MatchSummary) -> bool {
     let mut new = MatchSummary {
         sha256: old.sha256.clone(),
         created_unix: old.created_unix,
+        // The pack is the old parse's: it has no more than that parse found.
+        parse_gen: old.parse_gen,
         ..summarize(&m, old.known_faceit())
     };
     new.keep_known(old);
@@ -1128,6 +1141,7 @@ mod tests {
             ],
             grenades: vec![],
             inventory: vec![],
+            chat: vec![],
             map_entities: vec![],
             map_changes: vec![],
             ground: vec![],
@@ -1320,6 +1334,15 @@ mod tests {
     }
 
     #[test]
+    fn a_summary_without_a_parse_generation_reads_as_generation_zero() {
+        let mut v = serde_json::to_value(summarize(&two_rounds(), false)).unwrap();
+        assert_eq!(v["parseGen"], PARSE_GEN);
+        v.as_object_mut().unwrap().remove("parseGen");
+        let s: MatchSummary = serde_json::from_value(v).unwrap();
+        assert_eq!(s.parse_gen, 0);
+    }
+
+    #[test]
     fn rounds_are_won_by_teams_coloured_by_the_side_they_finished_on() {
         let mut m = two_rounds();
         let s = summarize(&m, false);
@@ -1328,6 +1351,7 @@ mod tests {
         assert_eq!(s.round_winners, [3, 2]);
         assert_eq!(s.swaps, [1]);
         assert_eq!(s.version, SUMMARY_VERSION);
+        assert_eq!(s.parse_gen, PARSE_GEN);
         m.header.rounds[0].winner = 0;
         assert_eq!(summarize(&m, false).round_winners, [0, 2]);
     }
@@ -1378,6 +1402,7 @@ mod tests {
         let (a, b) = ("aa".repeat(32), "bb".repeat(32));
         let old = |sha: &str| MatchSummary {
             version: 0,
+            parse_gen: 0,
             round_winners: vec![],
             swaps: vec![],
             played_unix: Some(1_761_163_200),
@@ -1399,6 +1424,8 @@ mod tests {
         assert_eq!(upgrade_summaries(&store), 1);
         let new = store.matches().get(&a).unwrap();
         assert_eq!(new.version, SUMMARY_VERSION);
+        // The pack is the old parse's, so its generation stays.
+        assert_eq!(new.parse_gen, 0);
         assert_eq!(new.round_winners, [3, 2]);
         assert_eq!(
             (

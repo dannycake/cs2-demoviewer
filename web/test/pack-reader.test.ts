@@ -1158,3 +1158,156 @@ describe.skipIf(!FP)(
     });
   }
 );
+
+describe('parsePack: chat (CHT1)', () => {
+  const ROUNDS = [
+    { samples: 4, start_tick: 100 },
+    { samples: 3, start_tick: 200 },
+  ];
+  const base: BuildOptions = { players: 2, rounds: ROUNDS, tick_step: 2 };
+  const ORDER = ['HDR1', 'TRK1', 'EVT1', 'GRN1', 'GRB1'];
+  const line = {
+    round: 0,
+    tick: 110,
+    kind: 'say',
+    player: 1,
+    channel: 'ct',
+    dead: false,
+    text: 'alpha rush bravo',
+  };
+  const chat = [
+    { ...line, channel: 'ct' },
+    {
+      ...line,
+      tick: 210,
+      round: 1,
+      player: 255,
+      channel: null,
+      kind: 'server',
+    },
+  ];
+
+  it('exposes the lines of CHT1', () => {
+    const pack = parsePack(
+      buildPack({ ...base, order: [...ORDER, 'CHT1'], chat })
+    );
+    expect(pack.chat).toEqual(chat);
+  });
+
+  it("builds an old pack's chat from its chat_message events", () => {
+    const events = [
+      {
+        tick: 90,
+        kind: 'chat_message',
+        data: { user_idx: 0, chat_message: 'first' },
+      },
+      {
+        tick: 120,
+        kind: 'chat_message',
+        data: { user_idx: null, chat_message: 'bravo' },
+      },
+      {
+        tick: 130,
+        kind: 'chat_message',
+        data: { user_idx: 1, chat_message: '' },
+      },
+      { tick: 150, kind: 'round_end', data: {} },
+      {
+        tick: 230,
+        kind: 'chat_message',
+        data: { user_idx: 1, chat_message: 'late' },
+      },
+    ];
+    const pack = parsePack(buildPack({ ...base, order: ORDER, events }));
+    expect(pack.chat).toEqual([
+      {
+        round: 0,
+        tick: 90,
+        kind: 'say',
+        player: 0,
+        channel: null,
+        dead: false,
+        text: 'first',
+      },
+      {
+        round: 0,
+        tick: 120,
+        kind: 'say',
+        player: 255,
+        channel: null,
+        dead: false,
+        text: 'bravo',
+      },
+      {
+        round: 1,
+        tick: 230,
+        kind: 'say',
+        player: 1,
+        channel: null,
+        dead: false,
+        text: 'late',
+      },
+    ]);
+  });
+
+  it('is empty without CHT1 or chat events', () => {
+    expect(parsePack(buildPack({ ...base, order: ORDER })).chat).toEqual([]);
+  });
+
+  const withChat = (c: unknown) =>
+    parsePack(buildPack({ ...base, order: [...ORDER, 'CHT1'], chat: c })).chat;
+
+  it('drops the chat, and still loads, for a CHT1 that is not valid JSON or not an array', () => {
+    expect(
+      parsePack(
+        buildPack({ ...base, order: [...ORDER, 'CHT1'], chatRaw: '[{' })
+      ).chat
+    ).toEqual([]);
+    expect(withChat({})).toEqual([]);
+  });
+
+  it('drops the chat for a line of the wrong shape', () => {
+    expect(withChat([{ round: 0 }])).toEqual([]);
+  });
+
+  it('drops the chat for a round out of range', () => {
+    expect(withChat([{ ...line, round: 2 }])).toEqual([]);
+  });
+
+  it('drops the chat for a player out of range, but keeps 255', () => {
+    expect(withChat([{ ...line, player: 2 }])).toEqual([]);
+    expect(withChat([{ ...line, player: 255 }])).toHaveLength(1);
+  });
+
+  it('drops the chat for lines out of tick order', () => {
+    expect(
+      withChat([
+        { ...line, tick: 150 },
+        { ...line, tick: 140 },
+      ])
+    ).toEqual([]);
+  });
+
+  it('refuses a duplicate CHT1', () => {
+    expect(() =>
+      parsePack(buildPack({ ...base, order: [...ORDER, 'CHT1', 'CHT1'], chat }))
+    ).toThrow(/duplicate CHT1/);
+  });
+
+  it("cleans an old pack's fallback text of control and bidi characters", () => {
+    const pack = parsePack(
+      buildPack({
+        ...base,
+        order: ORDER,
+        events: [
+          {
+            tick: 110,
+            kind: 'chat_message',
+            data: { user_idx: 0, chat_message: 'ab\u202ecd\u0007ef\u2067 \n' },
+          },
+        ],
+      })
+    );
+    expect(pack.chat.map((l) => l.text)).toEqual(['abcdef']);
+  });
+});

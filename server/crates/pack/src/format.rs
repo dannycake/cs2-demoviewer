@@ -15,6 +15,7 @@ pub(crate) const TRK2: [u8; 4] = *b"TRK2";
 pub(crate) const INV1: [u8; 4] = *b"INV1";
 pub(crate) const ENT1: [u8; 4] = *b"ENT1";
 pub(crate) const GND1: [u8; 4] = *b"GND1";
+pub(crate) const CHT1: [u8; 4] = *b"CHT1";
 pub(crate) const GNB1: [u8; 4] = *b"GNB1";
 
 /// Bytes per player sample in `TRK1`: five `i16` columns and five `u8` columns.

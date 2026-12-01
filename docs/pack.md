@@ -28,9 +28,10 @@ Stream is gzip; inside: magic `b"DVPK"`, `u16 LE` version; then sections
   previous key, in wrapping two's-complement arithmetic (`i32` for `tick`, `i16` for the
   others), so a reader adds it to the previous value with the same wrapping. `gone` is not
   differenced.
+- `CHT1` (optional, after `GNB1`) = JSON array of `ChatLine`, sorted by `tick`.
 
 Readers ignore unknown tags. That is what keeps `TRK2` and `INV1` (added 2026-10-22, phase
-3d), and `ENT1`, `GND1` and `GNB1` (milestone 2b), compatible: the version stayed 1, a reader written
+3d), `ENT1`, `GND1` and `GNB1` (milestone 2b), and `CHT1` (the match's chat) compatible: the version stayed 1, a reader written
 before them skips them, and a pack written before them simply lacks them. The writer emits
 each optional section only when it has something in it.
 
@@ -91,6 +92,13 @@ event name and `data` its fields.
 `flash`, `he`, `molotov`, `incendiary`, `decoy` (a reader takes any string: the web viewer
 leaves out a grenade of a kind it does not know and reads the rest); `thrower` is a player
 index or 255 when unknown; samples run every `tick_step` ticks from `start_tick`.
+
+`CHT1` — `[{ "round": 0, "tick": 1234, "kind": "say", "player": 3, "channel": "all", "dead": false, "text": "gg" }]`:
+the match's chat. `round` indexes `header.rounds`, `player` indexes `header.players` or is 255
+for none (a server message). `kind` is `say` (typed by a player) or `server`; `channel` is
+`all`, `ct`, `t` or `spec`, or `null` when unknown. `dead` is true when the sender was dead
+when typing. `text` is at most 512 bytes, cleaned of control and bidi-override characters.
+A pack holds at most 20,000 lines. Radio is not included.
 
 `INV1` — `[{ "round": 2, "player": 0, "tick": 10778, "items": [4, 1, 16] }]`: a player's
 inventory from `tick` on within round `round` (indices into `header.rounds` and
@@ -229,6 +237,10 @@ Measured 2026-10-22 on the 237 MB Mirage demo: the props behind `TRK2`, `INV1` a
   range, `team_by_round` has the wrong length, or a grenade `thrower` is neither a player
   index nor 255. The writer enforces the same rules, so it never produces a pack the reader
   rejects.
+- `CHT1` is optional: without it there is no chat. Each line's `round` must be in range and
+  its `player` in range or 255; lines must be sorted by `tick`, at most 20,000 of them, each
+  text at most 512 bytes. A reader that finds `CHT1` breaking these rules, or not a JSON array,
+  drops the chat and loads the replay without it.
 - Reading continues to end of stream, so the gzip CRC is always checked.
 
 `TRK1`, `GRB1` and `GNB1` offsets are not aligned (they follow variable-length JSON), so read

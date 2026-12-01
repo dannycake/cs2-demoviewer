@@ -46,6 +46,10 @@ export interface BuildOptions {
   weapon?: (round: number, player: number, sample: number) => number;
   /** The `INV1` payload (written when `order` lists `INV1`). */
   inventory?: InventoryChange[];
+  /** The `CHT1` payload (written when `order` lists `CHT1`). */
+  chat?: unknown;
+  /** Raw bytes for `CHT1` instead of `chat` (to write what is not JSON). */
+  chatRaw?: string;
   /** The `ENT1` payload (written when `order` lists `ENT1`); none of either by default. */
   mapEntities?: { entities: MapEntity[]; changes: MapEntityChange[] };
   /**
@@ -294,6 +298,10 @@ export function buildPack(o: BuildOptions): Uint8Array {
     GRB1: () => grenadePayload(o),
     TRK2: () => extraPayload(o),
     INV1: () => json(o.inventory ?? []),
+    CHT1: () =>
+      o.chatRaw !== undefined
+        ? new TextEncoder().encode(o.chatRaw)
+        : json(o.chat ?? []),
     ENT1: () => json(o.mapEntities ?? { entities: [], changes: [] }),
     GND1: () => json(groundRuns(o.ground ?? [])),
     GNB1: () => groundPayload(o.ground ?? []),
@@ -357,6 +365,9 @@ export function encodePack(pack: Pack): Uint8Array {
     ['GRB1', grenades.finish()],
     ['TRK2', extra.finish()],
     ['INV1', json(pack.inventory)],
+    ...(pack.chat.length
+      ? ([['CHT1', json(pack.chat)]] as [string, Uint8Array][])
+      : []),
     ['ENT1', json({ entities: pack.entities, changes: pack.entityChanges })],
     ['GND1', json(groundRuns(pack.ground))],
     ['GNB1', groundPayload(pack.ground)],

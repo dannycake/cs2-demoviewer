@@ -47,6 +47,8 @@ The screenshots are from two IEM Cologne 2026 matches, Spirit vs MIBR on Mirage 
 - A HUD like the game's: kill feed, player list, player card, round bar, scoreboard (K, A, D,
   ADR, KAST, HS%, utility damage and skunk.club's rating (kills, survival, KAST, ADR,
   multi-kills and opening duels; 1.00 is the average)) and a summary after each round.
+- The match's chat as it was typed, fading in where CS2 shows it, and the whole log (with server
+  messages) in a drawer (`Y`).
 - Highlights (3k, 4k, ace, clutches, ninja defuses, collaterals, no-scopes, wallbangs), a reel
   that plays them back to back, and a kill cam for each death.
 - A 2D radar, as a minimap or full screen. Full screen, Nuke, Vertigo and Train show both levels

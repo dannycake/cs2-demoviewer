@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use demoviewer_pack::Match;
+use demoviewer_pack::{ChatKind, Match};
 use demoviewer_server::parse::parse_file;
 
 const USAGE: &str = "usage: demoviewer-pack-cli <demo.dem> <out.dvpk.gz>\n       demoviewer-pack-cli <pack.dvpk.gz>\n       demoviewer-pack-cli calibrate <dir>";
@@ -117,4 +117,11 @@ fn summarise(m: &Match) {
     println!("players:  {} ({})", h.players.len(), names.join(", "));
     println!("events:   {}", m.events.len());
     println!("grenades: {}", m.grenades.len());
+    let says = m.chat.iter().filter(|c| c.kind == ChatKind::Say).count();
+    let dead = m.chat.iter().filter(|c| c.dead).count();
+    println!(
+        "chat:     {} ({says} typed, {dead} of them dead; {} server)",
+        m.chat.len(),
+        m.chat.len() - says
+    );
 }

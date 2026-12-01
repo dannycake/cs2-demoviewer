@@ -520,6 +520,7 @@ export function syntheticMatch(): Pack {
       .map(({ e }) => e),
     grenades: grenades.sort((a, b) => a.start_tick - b.start_tick),
     inventory: [],
+    chat: [],
     entities: [],
     entityChanges: [],
     ground: [],

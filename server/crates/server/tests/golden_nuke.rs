@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use demoviewer_pack::{MapEntity, MapEntityKind, Match};
+use demoviewer_pack::{ChatChannel, ChatKind, MapEntity, MapEntityKind, Match, CHAT_NO_PLAYER};
 use demoviewer_server::parse::parse_file;
 
 /// The four doors' spawn positions in the spike: exactly their `default_ents.vents` origins.
@@ -184,4 +184,46 @@ fn golden_nuke_doors_breakables_and_ground_items() {
     );
     assert!(ent <= 8 * 1024, "ENT1 adds {ent} bytes");
     assert!(gnd <= 60 * 1024, "GND1 adds {gnd} bytes");
+}
+
+/// The match's chat (`CHT1`). The spike of 2026-11-30 found 19 typed lines in this demo, all
+/// to everyone (`Cstrike_Chat_All` or `Cstrike_Chat_AllDead`), 6 from dead players, and no
+/// server messages. Every typed line's channel and dead flag come from the parser's
+/// `chat_channel` field (a demoviewer patch), so this fails if that field stops reaching the
+/// events.
+#[test]
+#[ignore = "needs $DEMOVIEWER_DEMOS/nuke.dem; run with --ignored"]
+fn golden_nuke_chat() {
+    let dir = std::env::var("DEMOVIEWER_DEMOS").expect("DEMOVIEWER_DEMOS must be set");
+    let m = parse_file(&Path::new(&dir).join("nuke.dem")).expect("parse nuke.dem");
+    let h = &m.header;
+    let says: Vec<_> = m.chat.iter().filter(|c| c.kind == ChatKind::Say).collect();
+    assert!(says.len() >= 19, "{} typed lines", says.len());
+    for c in &says {
+        assert_eq!(c.channel, Some(ChatChannel::All), "tick {}", c.tick);
+        assert!(
+            c.player != CHAT_NO_PLAYER && (c.player as usize) < h.players.len(),
+            "tick {}: player {}",
+            c.tick,
+            c.player
+        );
+    }
+    let dead = says.iter().filter(|c| c.dead).count();
+    assert!(dead >= 6, "{dead} lines from dead players");
+    assert!(says.iter().any(|c| !c.dead));
+    assert!(m.chat.windows(2).all(|w| w[0].tick <= w[1].tick));
+    assert!(m
+        .chat
+        .iter()
+        .all(|c| (c.round as usize) < h.rounds.len() && !c.text.is_empty()));
+    assert!(
+        !m.events
+            .iter()
+            .any(|e| e.kind == "chat_message" || e.kind == "server_message"),
+        "EVT1 carries no chat"
+    );
+    let mut buf = Vec::new();
+    demoviewer_pack::write(&m, &mut buf).expect("the pack writer takes the chat");
+    let back = demoviewer_pack::read(&mut buf.as_slice()).expect("read the pack back");
+    assert_eq!(back.chat, m.chat);
 }

@@ -68,6 +68,7 @@ export function playbackPack(opts: {
     events: opts.events ?? [],
     grenades: [],
     inventory: [],
+    chat: [],
     entities: [],
     entityChanges: [],
     ground: [],

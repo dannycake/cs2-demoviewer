@@ -23,6 +23,8 @@ export interface Settings {
   autoKillcam: boolean;
   /** The panel at the end of each round: winner, MVP, damage and the next round's buys. */
   roundSummary: boolean;
+  /** The match's typed chat fading in over the view. The chat drawer (`Y`) is there either way. */
+  chat: boolean;
   /** The sound's volume, 0 to 1. */
   volume: number;
   /** No sound at all: nothing under `/sounds/` is fetched while muted. */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   nameTags: true,
   autoKillcam: false,
   roundSummary: true,
+  chat: true,
   volume: 0.6,
   muted: false,
 };
@@ -66,6 +69,7 @@ function clean(raw: unknown): Settings {
       | 'nameTags'
       | 'autoKillcam'
       | 'roundSummary'
+      | 'chat'
       | 'muted'
   ) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_SETTINGS[k]);
   const scale =
@@ -85,6 +89,7 @@ function clean(raw: unknown): Settings {
     nameTags: flag('nameTags'),
     autoKillcam: flag('autoKillcam'),
     roundSummary: flag('roundSummary'),
+    chat: flag('chat'),
     hudScale: Math.min(HUD_SCALE.max, Math.max(HUD_SCALE.min, scale)),
     volume: Math.min(1, Math.max(0, volume)),
     muted: flag('muted'),

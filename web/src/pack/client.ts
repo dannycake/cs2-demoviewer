@@ -14,7 +14,8 @@ export { PackLoadError };
 export function loadPack(
   demoId: string,
   onProgress: PackProgress,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  gen?: number
 ): Promise<Pack> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
@@ -49,6 +50,6 @@ export function loadPack(
         new PackLoadError(e.message || 'the pack worker failed to start', null)
       );
     };
-    worker.postMessage({ demoId } satisfies PackRequest);
+    worker.postMessage({ demoId, gen } satisfies PackRequest);
   });
 }

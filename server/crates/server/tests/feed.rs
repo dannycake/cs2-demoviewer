@@ -337,3 +337,48 @@ async fn a_hidden_player_is_redacted_in_feed_summaries() {
         .unwrap();
     assert!(child_text(entry, "summary").contains("—"));
 }
+
+/// Chat stays in the pack: no page, card, feed or oEmbed built from the match carries it. The
+/// demo has a real pack on disk whose `CHT1` holds the canary, so a leak would have text to
+/// leak.
+#[tokio::test]
+async fn a_matchs_chat_reaches_no_page_card_feed_or_oembed() {
+    const CANARY: &str = "zz-chat-canary";
+    let s = site(|c| c);
+    let id = stored(&s, 9, Some("cup"), PLAYED);
+    let sha = sha(9);
+    let mut m = common::tiny_match("de_mirage");
+    m.chat = vec![demoviewer_pack::ChatLine {
+        round: 0,
+        tick: 150,
+        kind: demoviewer_pack::ChatKind::Say,
+        player: demoviewer_pack::CHAT_NO_PLAYER,
+        channel: Some(demoviewer_pack::ChatChannel::All),
+        dead: false,
+        text: CANARY.into(),
+    }];
+    let mut pack = Vec::new();
+    demoviewer_pack::write(&m, &mut pack).unwrap();
+    std::fs::write(s.store.pack_path(&sha), &pack).unwrap();
+    // Not vacuous: the stored pack (compressed, so not greppable) reads back with the text.
+    let on_disk = std::fs::read(s.store.pack_path(&sha)).unwrap();
+    let read = demoviewer_pack::read(&mut on_disk.as_slice()).unwrap();
+    assert_eq!(read.chat[0].text, CANARY);
+
+    let url = enc(&format!("https://skunk.club/d/{id}"));
+    for uri in [
+        format!("/d/{id}"),
+        format!("/og/{id}.jpg"),
+        "/feed.xml".to_owned(),
+        "/events/cup/feed.xml".to_owned(),
+        format!("/oembed?url={url}"),
+    ] {
+        let (status, _, body) = call(&s.app, &uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert!(!body.is_empty(), "{uri}");
+        assert!(
+            !body.windows(CANARY.len()).any(|w| w == CANARY.as_bytes()),
+            "{uri} carries the chat"
+        );
+    }
+}

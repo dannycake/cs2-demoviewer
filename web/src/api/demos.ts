@@ -56,7 +56,8 @@ export interface PlayerRank {
 }
 
 /** What kind of match, from the players' rank types. */
-export type GameMode = 'premier' | 'competitive' | 'wingman' | 'faceit' | 'other';
+export type GameMode =
+  'premier' | 'competitive' | 'wingman' | 'faceit' | 'other';
 
 /** The server's summary of a parsed match (server/crates/server/src/matches.rs). */
 export interface MatchSummary {
@@ -84,6 +85,11 @@ export interface MatchSummary {
   /** The two teams of a pro match, when the corpus named them. */
   teams?: [string, string];
   gcGameType?: number | null;
+  /**
+   * The generation of the parse that wrote the pack (bumped when the parse gains something
+   * worth backfilling); missing on an old summary.
+   */
+  parseGen?: number;
 }
 
 /** A request the server answered with a non-2xx status. */

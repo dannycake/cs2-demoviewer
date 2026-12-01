@@ -4,11 +4,11 @@
 // the browser, and a key typed into a text field, or Space on a control the keyboard focused,
 // to that field or control (`state/focus`). In the free camera, `W A S D Q E` belong to the fly
 // camera (the viewport reads them).
-// Escape is used only to close the highlights or leave a reel: otherwise it is left to the
-// panels that close on it themselves (the settings, the player sheet, the Share field, the
-// scoreboard). One Escape does one thing: those panels listen first (capture) and spend the
-// Escape that closes them (`useDismiss`, `escapeCloses` in `state/dismiss`), and the key map
-// leaves a spent one alone.
+// Escape is used only to close the highlights, leave a reel or close the chat drawer, in that
+// order: otherwise it is left to the panels that close on it themselves (the settings, the
+// player sheet, the Share field, the scoreboard). One Escape does one thing: those panels
+// listen first (capture) and spend the Escape that closes them (`useDismiss`, `escapeCloses`
+// in `state/dismiss`), and the key map leaves a spent one alone.
 
 import type { StoreApi } from 'zustand/vanilla';
 import type { CameraMode } from '../sim/follow';
@@ -31,6 +31,7 @@ export type KeyAction =
   | { kind: 'killcam' }
   | { kind: 'next' }
   | { kind: 'highlights' }
+  | { kind: 'chat' }
   | { kind: 'escape' };
 
 const BY_CODE: Record<string, KeyAction> = {
@@ -48,6 +49,8 @@ const BY_CODE: Record<string, KeyAction> = {
   KeyK: { kind: 'killcam' },
   KeyN: { kind: 'next' },
   KeyH: { kind: 'highlights' },
+  // CS2's own chat key (`C` is the free camera).
+  KeyY: { kind: 'chat' },
   Escape: { kind: 'escape' },
 };
 
@@ -75,6 +78,8 @@ const BY_KEY: Record<string, KeyAction> = {
   N: BY_CODE.KeyN,
   h: BY_CODE.KeyH,
   H: BY_CODE.KeyH,
+  y: BY_CODE.KeyY,
+  Y: BY_CODE.KeyY,
   Escape: BY_CODE.Escape,
 };
 
@@ -108,15 +113,15 @@ export function keyAction(e: KeyInput): KeyAction | null {
  * Applies the key map (Space play/pause, `←`/`→` round, `,`/`.` one sample and pause,
  * `1`–`0` follow, `V` POV, `C` Free, `A` the director on or off, `R` the full
  * radar, `Q` the next quality preset, `X` the outlines through walls in `settings`, `K` the
- * followed player's kill cam, `H` the highlights panel, `N` the next segment of a reel,
- * `Escape` the highlights closed, else the reel left) and returns whether the key was used, so
- * the caller can `preventDefault`.
- * A digit past the pack's players, or a playback key, `A`, `R`, `K` or `H` before a pack is
- * loaded, is not used; nor `N` without a reel, nor `Escape` with neither the highlights nor a
- * reel up, or one a panel closed on (`escapeCloses`); nor, in Free, is any of the fly
- * camera's keys (`A` among them); nor a key typed into a text field, nor Space on a checkbox,
- * radio or button the keyboard focused (`isPressable`). A held toggle key acts once; `←`/`→`
- * and `,`/`.` repeat.
+ * followed player's kill cam, `H` the highlights panel, `Y` the chat drawer, `N` the next
+ * segment of a reel, `Escape` the highlights closed, else the reel left, else the chat drawer)
+ * and returns whether the key was used, so the caller can `preventDefault`.
+ * A digit past the pack's players, or a playback key, `A`, `R`, `K`, `H` or `Y` before a pack
+ * is loaded, is not used; nor `N` without a reel, nor `Escape` with none of the highlights,
+ * the chat drawer or a reel up, or one a panel closed on (`escapeCloses`); nor, in Free, is any
+ * of the fly camera's keys (`A` among them); nor a key typed into a text field, nor Space on a
+ * checkbox, radio or button the keyboard focused (`isPressable`). A held toggle key acts once;
+ * `←`/`→` and `,`/`.` repeat.
  */
 export function handleKey(
   e: KeyInput,
@@ -193,12 +198,21 @@ export function handleKey(
       // A held H would flicker the panel.
       if (!e.repeat) s.setHighlights(!s.highlights);
       return true;
+    case 'chat':
+      if (!s.pack) return false;
+      // A held Y would flicker the drawer.
+      if (!e.repeat) s.toggleChat();
+      return true;
     case 'escape':
-      if (e.defaultPrevented || (!s.highlights && !s.reel)) return false;
-      // A held Escape that closed the panel would leave the reel too.
+      if (e.defaultPrevented || (!s.highlights && !s.chatOpen && !s.reel))
+        return false;
+      // A held Escape that closed a panel would close the next, or leave the reel, too.
       if (e.repeat) return true;
+      // The drawer last: it stays open while the replay plays, and a reel's Escape stays the
+      // reel's.
       if (s.highlights) s.setHighlights(false);
-      else s.endReel();
+      else if (s.reel) s.endReel();
+      else s.toggleChat();
       return true;
   }
 }

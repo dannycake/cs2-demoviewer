@@ -64,6 +64,7 @@ pub(super) fn sorted(mut events: Vec<GameEvent>) -> Vec<GameEvent> {
 /// (it is `Event::tick`), and so are the team scores the events pass attaches to every event
 /// (on some builds they lag the round; `RoundInfo` has the real ones). `round_end`'s `winner`
 /// and `reason` are written as in `RoundInfo` (2/3/0 and a reason name) whatever the build.
+/// Chat (`chat_message`, `server_message`) is left out: it goes to `Match::chat`.
 pub(super) fn convert(
     events: &[GameEvent],
     from_tick: i32,
@@ -73,6 +74,7 @@ pub(super) fn convert(
     events
         .iter()
         .filter(|e| (from_tick..=to_tick).contains(&e.tick))
+        .filter(|e| !matches!(e.name.as_str(), "chat_message" | "server_message"))
         .map(|e| {
             let mut data = Map::new();
             for f in &e.fields {
@@ -246,6 +248,18 @@ mod tests {
 
     fn players() -> AHashMap<u64, usize> {
         [(100, 0), (200, 1)].into_iter().collect()
+    }
+
+    #[test]
+    fn convert_leaves_chat_to_the_chat_section() {
+        let events = [
+            ev("chat_message", 10, &[user(100)]),
+            ev("server_message", 10, &[]),
+            ev("player_spawn", 10, &[user(100)]),
+        ];
+        let out = convert(&events, 0, 20, &players());
+        let kinds: Vec<&str> = out.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, ["player_spawn"]);
     }
 
     #[test]

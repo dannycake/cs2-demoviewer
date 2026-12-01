@@ -14,7 +14,7 @@ use demoviewer_server::background::{schedule_background, REPLAY_WINDOW};
 use demoviewer_server::config::Config;
 use demoviewer_server::gcbot::{ResolveError, Resolved};
 use demoviewer_server::jobs::{spawn_runner_with, Hooks, Job, Jobs};
-use demoviewer_server::matches::{summarize, MatchSummary};
+use demoviewer_server::matches::{summarize, MatchSummary, PARSE_GEN};
 use demoviewer_server::originals::keep_original;
 use demoviewer_server::sharecode::{encode, ShareCode};
 use demoviewer_server::store::{Source, Status, Store};
@@ -90,8 +90,8 @@ fn packed_match(store: &Store, demo: &[u8]) -> String {
     sha
 }
 
-/// A done match of `demo`: its original kept, a pack and a summary without a mode (written by
-/// a summarize before ranks).
+/// A done match of `demo`: its original kept, a pack and a summary of parse generation 0
+/// (written before chat) and without a mode.
 fn stored_match(store: &Store, demo: &[u8]) -> String {
     let sha = packed_match(store, demo);
     let m = tiny_match("de_ancient");
@@ -102,6 +102,7 @@ fn stored_match(store: &Store, demo: &[u8]) -> String {
         created_unix: 5,
         mode: None,
         version: 1,
+        parse_gen: 0,
         ..summarize(&m, false)
     };
     std::fs::write(
@@ -322,14 +323,22 @@ async fn scheduled(store: Arc<Store>) -> Vec<Job> {
 }
 
 #[tokio::test]
-async fn only_summaries_without_ranks_and_with_an_original_are_reparsed() {
+async fn only_summaries_of_an_older_parse_generation_with_an_original_are_reparsed() {
     let (_dir, _cfg, store) = store();
     let wanted = stored_match(&store, &fake_demo(4000));
     let mut ranked = fake_demo(4000);
     ranked[50] = 9;
     let has_mode = stored_match(&store, &ranked);
     let mut s = (*store.matches().get(&has_mode).unwrap()).clone();
-    s.mode = Some(demoviewer_server::matches::GameMode::Competitive);
+    s.parse_gen = PARSE_GEN;
+    store.matches().insert(s);
+    // Without a mode but of the current generation: the generation subsumes the mode check.
+    let mut modeless = fake_demo(4000);
+    modeless[60] = 7;
+    let current_no_mode = stored_match(&store, &modeless);
+    let mut s = (*store.matches().get(&current_no_mode).unwrap()).clone();
+    s.parse_gen = PARSE_GEN;
+    assert_eq!(s.mode, None);
     store.matches().insert(s);
     let mut lost = fake_demo(4000);
     lost[50] = 8;
@@ -344,6 +353,34 @@ async fn only_summaries_without_ranks_and_with_an_original_are_reparsed() {
         })
         .collect();
     assert_eq!(reparsed, [wanted.as_str()]);
+}
+
+/// A re-parse sets the current parse generation, and `keep_known` does not copy the old one
+/// back over it.
+#[tokio::test]
+async fn a_reparse_brings_the_current_parse_generation() {
+    let (_dir, cfg, store) = store();
+    let sha = stored_match(&store, &fake_demo(5000));
+    assert_eq!(store.matches().get(&sha).unwrap().parse_gen, 0);
+    let hooks = Hooks {
+        parse: Arc::new(|_: &Path| Ok(tiny_match("de_nuke"))),
+        ..Hooks::default()
+    };
+    let jobs = spawn_runner_with(store.clone(), cfg.clone(), hooks);
+    jobs.enqueue_background(Job::Reparse { sha: sha.clone() })
+        .await;
+    wait_for("the re-parse", || {
+        store.matches().get(&sha).is_some_and(|s| s.map == "de_nuke")
+    })
+    .await;
+    assert_eq!(store.matches().get(&sha).unwrap().parse_gen, PARSE_GEN);
+    let on_disk: MatchSummary =
+        serde_json::from_slice(&std::fs::read(store.summary_path(&sha)).unwrap()).unwrap();
+    assert_eq!(on_disk.parse_gen, PARSE_GEN);
+    assert!(!scheduled(store.clone())
+        .await
+        .iter()
+        .any(|j| matches!(j, Job::Reparse { .. })));
 }
 
 #[tokio::test]

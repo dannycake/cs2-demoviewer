@@ -89,6 +89,7 @@ function pack(): Pack {
     events: [],
     grenades: [],
     inventory: [],
+    chat: [],
     entities: [],
     entityChanges: [],
     ground: [],

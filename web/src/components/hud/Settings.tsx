@@ -1,6 +1,7 @@
 // The gear by the camera modes: grenade labels and trails, damage numbers, the minimap, the
-// outlines through walls, the names over heads, the round summary, the kill cam after each
-// death, the sound and its volume, the HUD's size, the keys, and the link to the source; with
+// outlines through walls, the names over heads, the round summary, the chat over the view (the
+// drawer stays whatever it says), the kill cam after each death, the sound and its volume, the
+// HUD's size, the keys, and the link to the source; with
 // `playback` (the narrow layout, whose transport has no room for them), the speed and the
 // quality preset first. Closes on Escape or a click outside it; the Escape that closes it is
 // spent there, so the key map does not also close the highlights or leave a reel with it.
@@ -33,8 +34,9 @@ const KEYS: [string, string][] = [
   ['X', 'Outlines through walls'],
   ['K', 'Kill cam of the followed player'],
   ['H', 'Highlights of the match'],
+  ['Y', 'Chat of the match'],
   ['N', 'Next in a replay'],
-  ['Esc', 'Close the highlights, or back from a replay'],
+  ['Esc', 'Close the highlights, back from a replay, or close the chat'],
   ['Tab', 'Scoreboard, while held'],
   ['W A S D Q E', 'Fly, in the free camera'],
 ];
@@ -181,6 +183,11 @@ export default function Settings({ playback = false }: { playback?: boolean }) {
               label="Round summary"
               checked={s.roundSummary}
               onChange={(roundSummary) => set({ roundSummary })}
+            />
+            <Toggle
+              label="Chat"
+              checked={s.chat}
+              onChange={(chat) => set({ chat })}
             />
           </fieldset>
           <fieldset className={styles.fields}>

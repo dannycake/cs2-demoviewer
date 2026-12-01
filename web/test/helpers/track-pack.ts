@@ -114,6 +114,7 @@ export function trackPack(o: TrackPackOptions): Pack {
     events: o.events ?? [],
     grenades: o.grenades ?? [],
     inventory: [],
+    chat: [],
     entities: [],
     entityChanges: [],
     ground: [],

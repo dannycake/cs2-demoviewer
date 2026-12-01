@@ -1,9 +1,10 @@
 use std::io::{ErrorKind, Read, Write};
 
 use demoviewer_pack::{
-    flags, gear, read, sample_tick, write, write_limited, Event, GrenadeTrack, GroundItem,
-    InventoryChange, MapEntity, MapEntityChange, MapEntityKind, Match, MatchHeader, PlayerInfo,
-    PlayerTrack, RoundInfo, RoundTracks, PACK_VERSION,
+    flags, gear, read, sample_tick, write, write_limited, ChatChannel, ChatKind, ChatLine, Event,
+    GrenadeTrack, GroundItem, InventoryChange, MapEntity, MapEntityChange, MapEntityKind, Match,
+    MatchHeader, PlayerInfo, PlayerTrack, RoundInfo, RoundTracks, CHAT_NO_PLAYER, MAX_CHAT_LINES,
+    MAX_CHAT_TEXT_BYTES, PACK_VERSION,
 };
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde_json::json;
@@ -156,6 +157,7 @@ fn sample_match() -> Match {
         events,
         grenades,
         inventory: vec![],
+        chat: vec![],
         map_entities: vec![],
         map_changes: vec![],
         ground: vec![],
@@ -831,4 +833,91 @@ fn ground_sections_that_disagree_are_refused() {
     let last = gnb.len() - 1;
     gnb[last] = 2;
     refused(&two, "a gone byte of 2");
+}
+
+fn chat_line(round: u16, tick: i32, player: u8, text: &str) -> ChatLine {
+    ChatLine {
+        round,
+        tick,
+        kind: ChatKind::Say,
+        player,
+        channel: Some(ChatChannel::All),
+        dead: false,
+        text: text.into(),
+    }
+}
+
+fn chat_match() -> Match {
+    let mut m = sample_match();
+    m.chat = vec![
+        chat_line(0, 10, 0, "gg"),
+        ChatLine {
+            round: 1,
+            tick: 20,
+            kind: ChatKind::Server,
+            player: CHAT_NO_PLAYER,
+            channel: None,
+            dead: false,
+            text: "bravo joined".into(),
+        },
+    ];
+    m
+}
+
+#[test]
+fn chat_round_trips() {
+    let m = chat_match();
+    let bytes = to_pack(&m);
+    let back = read_bytes(&bytes).expect("read");
+    assert_eq!(back.chat, m.chat);
+    let (_, secs) = sections(&gunzip(&bytes));
+    assert!(secs.iter().any(|(t, _)| t == b"CHT1"));
+}
+
+#[test]
+fn no_chat_writes_no_cht1() {
+    let (_, secs) = sections(&gunzip(&to_pack(&sample_match())));
+    assert!(secs.iter().all(|(t, _)| t != b"CHT1"));
+    assert!(read_bytes(&to_pack(&sample_match()))
+        .unwrap()
+        .chat
+        .is_empty());
+}
+
+#[test]
+fn chat_that_breaks_the_rules_is_refused() {
+    let refused = |m: &Match, why: &str| {
+        let err = write(m, &mut Vec::new()).expect_err(why);
+        assert_eq!(err.kind(), ErrorKind::InvalidInput, "{why}: {err}");
+    };
+    let mut m = chat_match();
+    m.chat[0].round = 2;
+    refused(&m, "round out of range");
+    let mut m = chat_match();
+    m.chat[0].player = 2;
+    refused(&m, "player out of range");
+    let mut m = chat_match();
+    m.chat[0].tick = 99;
+    refused(&m, "not sorted by tick");
+    let mut m = chat_match();
+    m.chat = (0..=MAX_CHAT_LINES as i32)
+        .map(|t| chat_line(0, t, 0, "x"))
+        .collect();
+    refused(&m, "too many lines");
+    let mut m = chat_match();
+    m.chat[0].text = "x".repeat(MAX_CHAT_TEXT_BYTES + 1);
+    refused(&m, "text too long");
+    let mut m = chat_match();
+    m.chat[0].text = "x".repeat(MAX_CHAT_TEXT_BYTES);
+    write(&m, &mut Vec::new()).expect("a text at the cap is fine");
+}
+
+#[test]
+fn a_duplicate_cht1_is_refused() {
+    let m = chat_match();
+    let raw = gunzip(&to_pack(&m));
+    let (v, secs) = sections(&raw);
+    let cht = secs.iter().find(|(t, _)| t == b"CHT1").unwrap().clone();
+    let doubled = [secs, vec![cht]].concat();
+    assert!(read_bytes(&gzip(&assemble(v, &doubled))).is_err());
 }

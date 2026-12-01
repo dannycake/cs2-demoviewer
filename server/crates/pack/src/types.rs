@@ -154,6 +154,49 @@ pub struct Match {
     /// `(round, id, tick)`.
     #[serde(default)]
     pub ground: Vec<GroundItem>,
+    /// Typed chat and server messages, sorted by tick (`CHT1`).
+    #[serde(default)]
+    pub chat: Vec<ChatLine>,
+}
+
+/// What a chat line is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatKind {
+    Say,
+    Server,
+}
+
+/// Who a typed line was for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatChannel {
+    All,
+    Ct,
+    T,
+    Spec,
+}
+
+/// `ChatLine::player` when the line has no sender.
+pub const CHAT_NO_PLAYER: u8 = 255;
+/// The most chat lines a pack holds.
+pub const MAX_CHAT_LINES: usize = 20_000;
+/// The most bytes a chat line's text holds.
+pub const MAX_CHAT_TEXT_BYTES: usize = 512;
+
+/// One line of the match's chat (`CHT1`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatLine {
+    /// Index into `header.rounds`.
+    pub round: u16,
+    pub tick: i32,
+    pub kind: ChatKind,
+    /// Index into `header.players`, or `CHAT_NO_PLAYER`.
+    pub player: u8,
+    pub channel: Option<ChatChannel>,
+    /// The sender was dead when they typed it.
+    pub dead: bool,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,6 +400,29 @@ pub(crate) fn validate(m: &Match) -> Result<(), String> {
                 "inventory {i}: weapon index {w} out of {} weapons",
                 h.weapons.len()
             ));
+        }
+    }
+    if m.chat.len() > MAX_CHAT_LINES {
+        return Err(format!(
+            "{} chat lines; at most {MAX_CHAT_LINES}",
+            m.chat.len()
+        ));
+    }
+    for (i, c) in m.chat.iter().enumerate() {
+        if c.round as usize >= h.rounds.len() {
+            return Err(format!("chat {i}: round {} out of range", c.round));
+        }
+        if c.player != CHAT_NO_PLAYER && c.player as usize >= h.players.len() {
+            return Err(format!("chat {i}: player {} out of range", c.player));
+        }
+        if c.text.len() > MAX_CHAT_TEXT_BYTES {
+            return Err(format!(
+                "chat {i}: text of {} bytes; at most {MAX_CHAT_TEXT_BYTES}",
+                c.text.len()
+            ));
+        }
+        if i > 0 && c.tick < m.chat[i - 1].tick {
+            return Err(format!("chat {i}: tick {} before the line above", c.tick));
         }
     }
     for (r, (info, tracks)) in h.rounds.iter().zip(&m.rounds).enumerate() {

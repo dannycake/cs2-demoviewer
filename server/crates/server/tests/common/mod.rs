@@ -88,6 +88,7 @@ pub fn tiny_match(map: &str) -> Match {
         events: vec![],
         grenades: vec![],
         inventory: vec![],
+        chat: vec![],
         map_entities: vec![],
         map_changes: vec![],
         ground: vec![],

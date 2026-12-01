@@ -1,0 +1,236 @@
+/* The fading chat lines (ChatLines): CS2's chat, bottom left over the view, a see-through dark
+   row per line in the HUD's font, sized from --hud-size (so the HUD size setting scales them).
+   They never take a click: the view under them keeps it. */
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2em;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-family-sans);
+  font-size: max(var(--fs-micro), calc(var(--hud-size, 14px) * 0.85));
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--color-text-primary);
+  pointer-events: none;
+  user-select: none;
+}
+
+.line {
+  max-width: 100%;
+  padding: 0.18em 0.55em;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.62),
+    rgba(0, 0, 0, 0.62) 70%,
+    rgba(0, 0, 0, 0.35)
+  );
+  border-radius: var(--r);
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.8);
+}
+
+.prefix {
+  color: var(--color-text-muted);
+}
+
+.name {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.name[data-team='2'] {
+  color: var(--t);
+}
+
+.name[data-team='3'] {
+  color: var(--ct);
+}
+
+.text {
+  color: var(--color-text-primary);
+  unicode-bidi: isolate;
+}
+
+/* Narrow (a phone), smaller: they share the bottom left with the match line and the
+   "Players" button, over the radar's bottom edge. */
+[data-narrow='true'] .lines {
+  font-size: max(var(--fs-micro), calc(var(--hud-size, 14px) * 0.75));
+  max-width: 100%;
+}
+
+/* A long line stops at three rows of text (two, narrow). */
+.line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+[data-narrow='true'] .line {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* ------------------------------------------------------------ the drawer (ChatDrawer) */
+
+/* The highlights panel's edge and shadow, solid, filling the slot DemoView gives it (down the
+   right, under the camera row, above the transport), in em of --hud-size like the rest of the
+   HUD. Its list scrolls. */
+.drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  /* As tall as its rows, up to the slot's height: a short chat draws a short panel. */
+  max-height: 100%;
+  min-height: 0;
+  padding: 0.7em 0.4em 0.5em 0.8em;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  /* Solid: the HUD it covers (the killfeed, the card, the fading lines) would show through a
+     see-through panel and muddle its text. */
+  background: var(--surface-1);
+  box-shadow: var(--shadow-overlay);
+  font-family: var(--font-family-sans);
+  font-size: max(var(--fs-label), calc(var(--hud-size, 14px) * 0.8));
+  color: var(--text);
+  pointer-events: auto;
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  padding-right: 0.4em;
+}
+
+.drawerTitle {
+  font-weight: 600;
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.8em;
+  min-height: 1.8em;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 1.2em;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.empty {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+/* Positioned, so a row's offsetTop is its place in the list. */
+.log {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.1em;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0.4em 0 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.roundHead {
+  margin-top: 0.6em;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-mute);
+}
+
+.roundHead:first-child {
+  margin-top: 0;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 2.8em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.5em;
+  width: 100%;
+  padding: 0.25em 0.4em;
+  border: 0;
+  border-left: 0.2em solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ease);
+}
+
+@media (hover: hover) {
+  .entry:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .close:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+
+/* The system's ring (styles/tokens.css), inside: the list scrolls, and would clip it outside. */
+.entry:focus-visible,
+.close:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The line at the playhead: the system's brand mark, as the highlights mark their round. */
+.entry[aria-current='true'] {
+  border-left-color: var(--brand);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.clock {
+  color: var(--text-mute);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.said {
+  overflow-wrap: anywhere;
+}
+
+/* The server's lines, dimmed: notices, not the players' words. */
+.entry[data-kind='server'] .said {
+  color: var(--text-dim);
+}
+
+.entry[data-kind='server'] .text {
+  color: inherit;
+  unicode-bidi: isolate;
+}
+
+.repeat {
+  margin-left: 0.5em;
+  color: var(--text-mute);
+  font-family: var(--mono);
+}

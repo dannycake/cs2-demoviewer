@@ -99,6 +99,19 @@ export interface Grenade {
   z: Int16Array;
 }
 
+/** One line of the match's chat (`CHT1`, or an old pack's `chat_message` events). */
+export interface ChatLine {
+  /** Index into `header.rounds`. */
+  round: number;
+  tick: number;
+  kind: 'say' | 'server';
+  /** Index into `header.players`; 255 for none. */
+  player: number;
+  channel: 'all' | 'ct' | 't' | 'spec' | null;
+  dead: boolean;
+  text: string;
+}
+
 export interface Pack {
   header: MatchHeader;
   /** In `header.rounds` order. */
@@ -119,6 +132,8 @@ export interface Pack {
    * `(round, id, tick)`; empty without them.
    */
   ground: GroundItem[];
+  /** The match's chat, sorted by tick (`CHT1`, else `chat_message` events); empty without. */
+  chat: ChatLine[];
 }
 
 /**
