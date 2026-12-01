@@ -1,4 +1,3 @@
-use crate::first_pass::frameparser::{FrameParser, StartEndOffset, StartEndType};
 use crate::first_pass::parser::FirstPassOutput;
 use crate::first_pass::parser_settings::check_multithreadability;
 use crate::first_pass::parser_settings::{FirstPassParser, ParserInputs};
@@ -18,11 +17,26 @@ use itertools::Itertools;
 use rayon::iter::IntoParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
 use rayon::prelude::ParallelIterator;
-use std::sync::mpsc::{channel, Receiver};
-use std::thread;
-use std::time::Duration;
 
 pub const HEADER_ENDS_AT_BYTE: usize = 16;
+
+/// The demo's frames, without the SpawnGroups and FileInfo frames the recorder appends
+/// after them. Header bytes 12..16 hold the offset of that trailer. When a recording is
+/// cut off mid-frame, the trailer follows the partial frame directly, and reading on into
+/// it misreads its bytes as a frame header (UnknownDemoCmd). The parser reads nothing
+/// from the trailer, so the frames end at its offset. An offset of 0 (no trailer written)
+/// or one outside the file leaves the bytes as they are.
+pub fn frame_bytes(demo_bytes: &[u8]) -> &[u8] {
+    let Some(offset) = demo_bytes.get(12..HEADER_ENDS_AT_BYTE) else {
+        return demo_bytes;
+    };
+    let trailer_at = u32::from_le_bytes(offset.try_into().unwrap()) as usize;
+    if trailer_at > HEADER_ENDS_AT_BYTE && trailer_at < demo_bytes.len() {
+        &demo_bytes[..trailer_at]
+    } else {
+        demo_bytes
+    }
+}
 
 #[derive(Debug)]
 pub struct DemoOutput {
@@ -67,6 +81,7 @@ impl<'a> Parser<'a> {
         }
     }
     pub fn parse_demo(&mut self, demo_bytes: &[u8]) -> Result<DemoOutput, DemoParserError> {
+        let demo_bytes = frame_bytes(demo_bytes);
         let _prof = std::env::var("CS2_PROF").is_ok();
         let _t = std::time::Instant::now();
         let mut first_pass_parser = FirstPassParser::new(&self.input);
@@ -149,87 +164,6 @@ impl<'a> Parser<'a> {
         Parser::add_item_purchase_sell_column(&mut outputs.game_events);
         Parser::remove_item_sold_events(&mut outputs.game_events);
         if prof { eprintln!("[prof] post-proc: {:.3}s", t.elapsed().as_secs_f64()); }
-        Ok(outputs)
-    }
-    fn second_pass_threaded_with_channels(
-        &self,
-        outer_bytes: &[u8],
-        first_pass_output: FirstPassOutput,
-        receiver: Receiver<StartEndOffset>,
-    ) -> Result<DemoOutput, DemoParserError> {
-        thread::scope(|s| {
-            let mut handles = vec![];
-            let mut channel_threading_was_ok = true;
-            loop {
-                if let Ok(start_end_offset) = receiver.recv_timeout(Duration::from_secs(3)) {
-                    match start_end_offset.msg_type {
-                        StartEndType::EndOfMessages => break,
-                        StartEndType::OK => {}
-                        StartEndType::MultithreadingWasNotOk => {
-                            channel_threading_was_ok = false;
-                            break;
-                        }
-                    }
-                    let my_first_out = first_pass_output.clone();
-                    handles.push(s.spawn(move || {
-                        let mut parser = SecondPassParser::new(my_first_out, start_end_offset.start, false, Some(start_end_offset))?;
-                        parser.start(outer_bytes)?;
-                        Ok(parser.create_output())
-                    }));
-                } else {
-                    channel_threading_was_ok = false;
-                    break;
-                }
-            }
-            // Fallback if channels failed to find all fullpackets. Should be rare.
-            if !channel_threading_was_ok {
-                let mut first_pass_parser = FirstPassParser::new(&self.input);
-                let first_pass_output = first_pass_parser.parse_demo(outer_bytes, false)?;
-                return self.second_pass_multi_threaded_no_channels(outer_bytes, first_pass_output);
-            }
-            // check for errors
-            let mut ok = vec![];
-            for result in handles {
-                match result.join() {
-                    Err(_e) => return Err(DemoParserError::MalformedMessage),
-                    Ok(r) => {
-                        ok.push(r?);
-                    }
-                };
-            }
-            let mut outputs = self.combine_outputs(&mut ok, first_pass_output);
-            if let Some(new_df) = self.rm_unwanted_ticks(&mut outputs.df) {
-                outputs.df = new_df;
-            }
-            Parser::add_item_purchase_sell_column(&mut outputs.game_events);
-            Parser::remove_item_sold_events(&mut outputs.game_events);
-            return Ok(outputs);
-        })
-    }
-    fn second_pass_multi_threaded_no_channels(&self, outer_bytes: &[u8], first_pass_output: FirstPassOutput) -> Result<DemoOutput, DemoParserError> {
-        let second_pass_outputs: Vec<Result<SecondPassOutput, DemoParserError>> = first_pass_output
-            .fullpacket_offsets
-            .par_iter()
-            .map(|offset| {
-                let mut parser = SecondPassParser::new(first_pass_output.clone(), *offset, false, None)?;
-                parser.start(outer_bytes)?;
-                Ok(parser.create_output())
-            })
-            .collect();
-        // check for errors
-        let mut ok = vec![];
-        for result in second_pass_outputs {
-            match result {
-                Err(e) => return Err(e),
-                Ok(r) => ok.push(r),
-            };
-        }
-        let mut outputs = self.combine_outputs(&mut ok, first_pass_output);
-        if let Some(new_df) = self.rm_unwanted_ticks(&mut outputs.df) {
-            outputs.df = new_df;
-        }
-        Parser::add_item_purchase_sell_column(&mut outputs.game_events);
-        Parser::remove_item_sold_events(&mut outputs.game_events);
         Ok(outputs)
     }
     fn remove_item_sold_events(events: &mut Vec<GameEvent>) {
@@ -507,5 +441,68 @@ impl SellBackHelper {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod cut_recording_tests {
+    use super::*;
+    use crate::second_pass::parser_settings::create_huffman_lookup_table;
+
+    fn round_ends(demo_bytes: &[u8]) -> Result<usize, DemoParserError> {
+        let huf = create_huffman_lookup_table();
+        let settings = ParserInputs {
+            wanted_players: vec![],
+            real_name_to_og_name: AHashMap::default(),
+            wanted_player_props: vec![],
+            wanted_events: vec!["round_end".to_string()],
+            wanted_other_props: vec![],
+            parse_ents: true,
+            wanted_ticks: vec![],
+            parse_projectiles: false,
+            parse_grenades: false,
+            parse_world_entities: false,
+            parse_weapons: false,
+            vector_props_as_lists: false,
+            only_header: false,
+            list_props: false,
+            only_convars: false,
+            huffman_lookup_table: &huf,
+            order_by_steamid: false,
+            wanted_prop_states: AHashMap::default(),
+            fallback_bytes: None,
+        };
+        let output = Parser::new(settings, ParsingMode::Normal).parse_demo(demo_bytes)?;
+        Ok(output.game_events.iter().filter(|e| e.name == "round_end").count())
+    }
+
+    /// A recording cut off mid-frame: the server wrote one byte of the next Packet frame
+    /// (its command, 7), then the SpawnGroups and FileInfo frames, and the header points
+    /// at them. Built from test_demo.dem: that byte goes where its Stop frame was, and the
+    /// trailer has the frame headers of a real demo cut this way (HLTV match 2396491, map
+    /// 2), payloads zeroed. Read on past the byte, SpawnGroups' size (c6 0c) is taken for
+    /// a command: UnknownDemoCmd(1542).
+    #[test]
+    fn trailer_after_a_cut_frame_ends_the_demo() {
+        let full = std::fs::read("test_demo.dem").unwrap();
+        let spawngroups_at = u32::from_le_bytes(full[12..16].try_into().unwrap()) as usize;
+        // The Stop frame right before SpawnGroups: command 0, a 3-byte tick, size 0.
+        let stop_at = spawngroups_at - 5;
+        assert_eq!((full[stop_at], full[spawngroups_at - 1]), (0, 0));
+
+        let mut cut = full[..stop_at].to_vec();
+        cut.push(7);
+        let trailer_at = cut.len();
+        cut.extend_from_slice(&[0x4f, 0x00, 0xc6, 0x0c]); // SpawnGroups, compressed, tick 0, 1606 bytes
+        cut.extend_from_slice(&[0; 1606]);
+        let fileinfo_at = cut.len();
+        cut.extend_from_slice(&[0x02, 0x00, 0x0d]); // FileInfo, tick 0, 13 bytes
+        cut.extend_from_slice(&[0; 13]);
+        cut[8..12].copy_from_slice(&(fileinfo_at as u32).to_le_bytes());
+        cut[12..16].copy_from_slice(&(trailer_at as u32).to_le_bytes());
+
+        let expected = round_ends(&full).unwrap();
+        assert!(expected > 0);
+        assert_eq!(round_ends(&cut).unwrap(), expected);
     }
 }

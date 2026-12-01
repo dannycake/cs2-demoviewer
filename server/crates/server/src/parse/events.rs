@@ -125,6 +125,8 @@ fn to_json(v: &Variant) -> Value {
                 .map(|s| json!({"name": s.name, "id": s.id, "wear": float(s.wear), "x": float(s.x), "y": float(s.y)}))
                 .collect(),
         ),
+        Variant::List(v) => Value::Array(v.iter().map(to_json).collect()),
+        Variant::Bytes(v) => json!(v),
         Variant::InputHistory(_) | Variant::UserCmdSubtickMoves(_) => Value::Null,
     }
 }

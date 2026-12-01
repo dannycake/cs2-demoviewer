@@ -45,6 +45,13 @@ pub struct FieldInfo {
     pub decoder: Decoder,
     pub should_parse: bool,
     pub prop_id: u32,
+    /// Element index when the update is one element of a collected array/vector
+    /// (see ValueField::collect_vec); the whole list is kept under prop_id.
+    pub vec_index: Option<u32>,
+    /// The update is the element count of a collected vector.
+    pub vec_size: bool,
+    /// Collected elements are uint8 (Variant::Bytes).
+    pub vec_bytes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -106,6 +113,8 @@ impl<'a> FirstPassParser<'a> {
             needs_velocity(&self.wanted_player_props),
             &self.wanted_events,
             self.parse_projectiles,
+            self.parse_weapons,
+            self.vector_props_as_lists,
         );
         // Quantalized floats have their own helper struct
         let mut qf_mapper = QfMapper {
@@ -160,7 +169,6 @@ impl<'a> FirstPassParser<'a> {
         }
         // Related to prop collection
         prop_controller.set_custom_propinfos();
-        prop_controller.path_to_name = AHashMap::default();
         Ok(serializers)
     }
     fn generate_serializer(
@@ -233,7 +241,6 @@ impl<'a> FirstPassParser<'a> {
         if field.encoder == "qangle_precise" {
             field.decoder = QanglePresDecoder;
         }
-        // demoviewer patch: upstream 4ba136aa (#375).
         // CS2 14197 (2026-11-11) sends 8-bit fields (uint8, int8, 8-bit enums, also inside
         // arrays and vectors) with the "fixed8" encoder: one raw byte instead of a varint.
         // Only the element decoder changes; vector lengths stay varints (VectorField always uses UnsignedDecoder).
@@ -312,11 +319,15 @@ impl Field {
 pub struct ArrayField {
     pub field_enum: Box<Field>,
     pub length: usize,
+    /// Base type of the elements ("uint8", "Vector", ...)
+    pub element_base: String,
 }
 #[derive(Debug, Clone)]
 pub struct VectorField {
     pub field_enum: Box<Field>,
     pub decoder: Decoder,
+    /// Base type of the elements ("uint8", "CHandle", ...)
+    pub element_base: String,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValueField {
@@ -325,6 +336,14 @@ pub struct ValueField {
     pub should_parse: bool,
     pub prop_id: u32,
     pub full_name: String,
+    /// Position in the field path that holds the element index when this value is an
+    /// element of an array or vector (None for plain values).
+    pub vec_depth: Option<u8>,
+    /// Keep every element of the array/vector as Variant::List instead of letting the
+    /// elements overwrite each other. Only set for props the user asked for.
+    pub collect_vec: bool,
+    /// The collected elements are uint8: keep them as Variant::Bytes (compact) instead of a List.
+    pub vec_bytes: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -338,10 +357,11 @@ pub struct PointerField {
 }
 
 impl ArrayField {
-    pub fn new(field_enum: Field, length: usize) -> ArrayField {
+    pub fn new(field_enum: Field, length: usize, element_base: String) -> ArrayField {
         ArrayField {
             field_enum: Box::new(field_enum),
             length,
+            element_base,
         }
     }
 }
@@ -373,14 +393,18 @@ impl ValueField {
             prop_id: 0,
             should_parse: false,
             full_name: "".to_string() + name,
+            vec_depth: None,
+            collect_vec: false,
+            vec_bytes: false,
         }
     }
 }
 impl VectorField {
-    pub fn new(field_enum: Field, f: std::option::Option<Box<FieldType>>) -> VectorField {
+    pub fn new(field_enum: Field, element_base: String) -> VectorField {
         VectorField {
             field_enum: Box::new(field_enum),
             decoder: UnsignedDecoder,
+            element_base,
         }
     }
 }
@@ -467,6 +491,25 @@ pub fn find_field<'b>(fp: &FieldPath, ser: &'b Serializer) -> Result<&'b Field, 
         _ => return Err(DemoParserError::IllegalPathOp),
     }
 }
+/// Like `find_field`, but also says whether the field's parent is an Array or Vector. If so, the
+/// last path index is just an element index: every sibling path with the same prefix resolves to
+/// this same field (get_inner ignores the index for Array/Vector).
+#[inline(always)]
+pub fn find_field_with_parent<'b>(fp: &FieldPath, ser: &'b Serializer) -> Result<(&'b Field, bool), DemoParserError> {
+    if fp.last > 5 {
+        return Err(DemoParserError::IllegalPathOp);
+    }
+    let mut f = match ser.fields.get(fp.path[0] as usize) {
+        Some(entry) => entry,
+        None => return Err(DemoParserError::IllegalPathOp),
+    };
+    let mut parent_is_container = false;
+    for i in 1..=fp.last as usize {
+        parent_is_container = matches!(f, Field::Array(_) | Field::Vector(_));
+        f = f.get_inner(fp.path[i] as usize)?;
+    }
+    Ok((f, parent_is_container))
+}
 pub fn get_decoder_from_field(field: &Field) -> Result<Decoder, DemoParserError> {
     let decoder = match field {
         Field::Value(inner) => inner.decoder,
@@ -483,12 +526,23 @@ pub fn get_propinfo(field: &Field, path: &FieldPath) -> Option<FieldInfo> {
             decoder: v.decoder,
             should_parse: v.should_parse,
             prop_id: v.prop_id,
+            // Element of a collected array/vector: the path reaches the index position
+            vec_index: match (v.collect_vec, v.vec_depth) {
+                (true, Some(d)) if (d as usize) <= path.last => Some(path.path[d as usize] as u32),
+                _ => None,
+            },
+            vec_size: false,
+            vec_bytes: v.vec_bytes,
         },
         Field::Vector(v) => match field.get_inner(0) {
             Ok(Field::Value(inner)) => FieldInfo {
                 decoder: v.decoder,
                 should_parse: inner.should_parse,
                 prop_id: inner.prop_id,
+                vec_index: None,
+                // Path stops at the vector itself: this update is its element count
+                vec_size: inner.collect_vec && inner.vec_depth.map_or(false, |d| path.last + 1 == d as usize),
+                vec_bytes: inner.vec_bytes,
             },
             _ => return None,
         },
@@ -539,7 +593,7 @@ fn create_field(
     _sid: &String,
     fd: &mut ConstructorField,
     serializers: &AHashMap<String, Serializer>,
-    qf_mapper: &mut QfMapper,
+    _qf_mapper: &mut QfMapper,
 ) -> Result<Field, DemoParserError> {
     let element_type = match fd.category {
         FieldCategory::Array => fd.field_type.element_type.clone(),
@@ -562,9 +616,10 @@ fn create_field(
         None => Field::Value(ValueField::new(fd.decoder, &fd.var_name)),
     };
 
+    let element_base = element_type.as_ref().map(|t| t.base_type.clone()).unwrap_or_default();
     let element_field = match fd.category {
-        FieldCategory::Array => Field::Array(ArrayField::new(element_field, fd.field_type.count.unwrap_or(0) as usize)),
-        FieldCategory::Vector => Field::Vector(VectorField::new(element_field, element_type)),
+        FieldCategory::Array => Field::Array(ArrayField::new(element_field, fd.field_type.count.unwrap_or(0) as usize, element_base)),
+        FieldCategory::Vector => Field::Vector(VectorField::new(element_field, element_base)),
         _ => return Ok(element_field),
     };
     Ok(element_field)
@@ -648,6 +703,7 @@ impl ConstructorField {
                     "CNetworkedQuantizedFloat" => self.find_float_decoder(qf_map),
                     "CStrongHandle" => self.find_uint_decoder(),
                     "CEntityHandle" => self.find_uint_decoder(),
+                    "ResourceId_t" => self.find_uint_decoder(),
                     _ => {
                         let name = if let Some(generic_type) = &self.field_type.generic_type {
                             generic_type.base_type.as_str()
@@ -799,4 +855,42 @@ pub struct FieldType {
     pub pointer: bool,
     pub count: Option<i32>,
     pub element_type: Option<Box<FieldType>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decoder_for(var_type: &str, encoder: &str) -> Decoder {
+        let mut field_type_map = AHashMap::default();
+        let field = ConstructorField {
+            field_enum_type: None,
+            bitcount: 0,
+            var_name: "m_primaryGraphId".to_string(),
+            var_type: var_type.to_string(),
+            send_node: "".to_string(),
+            serializer_name: None,
+            encoder: encoder.to_string(),
+            encode_flags: 0,
+            low_value: 0.0,
+            high_value: 0.0,
+            field_type: find_field_type(var_type, &mut field_type_map).unwrap(),
+            serializer: None,
+            decoder: BaseDecoder,
+            base_decoder: None,
+            child_decoder: None,
+            category: FieldCategory::Value,
+        };
+        let mut qf_map = QfMapper { idx: 0, map: AHashMap::default() };
+        field.find_decoder(&mut qf_map)
+    }
+
+    /// ResourceId_t is a 64-bit resource hash (CDynamicProp's m_primaryGraphId). Read as a
+    /// 32-bit varint (at most 5 bytes), a hash above 35 bits leaves its last bytes to be read
+    /// as the next fields, and the entity stream goes out of step (EntityNotFound).
+    #[test]
+    fn resource_id_is_decoded_as_64_bit() {
+        assert_eq!(decoder_for("ResourceId_t", ""), Unsigned64Decoder);
+        assert_eq!(decoder_for("ResourceId_t", "fixed64"), Fixed64Decoder);
+    }
 }

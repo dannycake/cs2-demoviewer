@@ -53,4 +53,10 @@ fn golden_dust2_fixed8() {
         };
         assert_eq!((side(2), side(3)), (5, 5), "round {}", i + 1);
     }
+    // Two controllers claim the first player's steamid and pawn. Upstream's needed-props mode
+    // let the stale one own the player row from each chunk's full packet until the player's
+    // money next changed: $800 here, and $0 at the start of the demo (vendor/README.md).
+    let first = &m.rounds[1].players[0];
+    assert_eq!(first.money[314], 4800, "round 2, sample 314");
+    assert_eq!(m.rounds[0].players[0].money[1889], 150, "round 1, sample 1889");
 }

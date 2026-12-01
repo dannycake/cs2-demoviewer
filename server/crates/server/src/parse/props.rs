@@ -6,7 +6,7 @@ use parser::first_pass::parser_settings::{rm_user_friendly_names, ParserInputs};
 use parser::first_pass::read_bits::DemoParserError;
 use parser::parse_demo::{DemoOutput, Parser, ParsingMode};
 use parser::second_pass::parser_settings::create_huffman_lookup_table;
-use parser::second_pass::variants::{PropColumn, VarVec};
+use parser::second_pass::variants::{PropColumn, StrDict, VarVec};
 
 /// Player props sampled into tracks, as demoparser friendly names. The parser adds `tick`,
 /// `steamid` and `name` to every pass on its own.
@@ -117,6 +117,8 @@ fn base(huf: &Vec<(u8, u8)>) -> ParserInputs<'_> {
         parse_projectiles: false,
         parse_grenades: false,
         parse_world_entities: false,
+        parse_weapons: false,
+        vector_props_as_lists: false,
         only_header: false,
         only_convars: false,
         huffman_lookup_table: huf,
@@ -156,6 +158,9 @@ impl<'a> Column<'a> {
             Some(VarVec::Stickers(v)) => v.len(),
             Some(VarVec::InputHistory(v)) => v.len(),
             Some(VarVec::UserCmdSubtickMoves(v)) => v.len(),
+            Some(VarVec::List(v)) => v.len(),
+            Some(VarVec::Bytes(v)) => v.len(),
+            Some(VarVec::StrDict(d)) => d.codes.len(),
             None => 0,
         }
     }
@@ -191,6 +196,7 @@ impl<'a> Column<'a> {
             VarVec::U32(v) => v.get(row)?.map(u64::from),
             VarVec::I32(v) => v.get(row)?.and_then(|x| x.try_into().ok()),
             VarVec::String(v) => v.get(row)?.as_deref()?.parse().ok(),
+            VarVec::StrDict(d) => str_dict(d, row)?.parse().ok(),
             _ => None,
         }
     }
@@ -205,6 +211,7 @@ impl<'a> Column<'a> {
     pub fn str(&self, row: usize) -> Option<&'a str> {
         match self.0? {
             VarVec::String(v) => v.get(row)?.as_deref(),
+            VarVec::StrDict(d) => str_dict(d, row),
             _ => None,
         }
     }
@@ -215,6 +222,15 @@ impl<'a> Column<'a> {
             _ => None,
         }
     }
+}
+
+/// Row `row` of a dictionary-encoded string column (the parser's tick and grenade passes build
+/// their string columns this way), `None` past its end or where the row has no value.
+fn str_dict(d: &StrDict, row: usize) -> Option<&str> {
+    if row >= d.codes.len() {
+        return None;
+    }
+    d.get(row)
 }
 
 /// A player's state at one tick, read from the tick pass.

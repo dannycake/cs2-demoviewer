@@ -310,6 +310,8 @@ pub fn _create_ge_tests() {
         parse_projectiles: false,
         parse_grenades: false,
         parse_world_entities: false,
+        parse_weapons: false,
+        vector_props_as_lists: false,
         only_header: false,
         list_props: false,
         only_convars: false,
@@ -687,6 +689,8 @@ pub fn _create_tests() {
         parse_projectiles: false,
         parse_grenades: false,
         parse_world_entities: false,
+        parse_weapons: false,
+        vector_props_as_lists: false,
         only_header: false,
         list_props: false,
         only_convars: false,
@@ -1061,6 +1065,8 @@ fn create_data() -> (DemoOutput, PropController, BTreeMap<String, Vec<GameEvent>
         parse_projectiles: false,
         parse_grenades: false,
         parse_world_entities: false,
+        parse_weapons: false,
+        vector_props_as_lists: false,
         only_header: false,
         list_props: false,
         only_convars: false,
@@ -1088,6 +1094,8 @@ fn create_data() -> (DemoOutput, PropController, BTreeMap<String, Vec<GameEvent>
         parse_projectiles: false,
         parse_grenades: false,
         parse_world_entities: false,
+        parse_weapons: false,
+        vector_props_as_lists: false,
         only_header: false,
         list_props: false,
         only_convars: false,
@@ -1158,6 +1166,7 @@ fn create_data() -> (DemoOutput, PropController, BTreeMap<String, Vec<GameEvent>
 }
 
 #[cfg(test)]
+#[allow(non_upper_case_globals)]
 mod tests {
     use crate::e2e_test::create_data;
     use crate::first_pass::parser_settings::ParserInputs;
@@ -1201,6 +1210,8 @@ mod tests {
             parse_projectiles: false,
             parse_grenades: false,
             parse_world_entities: false,
+            parse_weapons: false,
+            vector_props_as_lists: false,
             only_header: false,
             list_props: false,
             only_convars: false,
@@ -1217,6 +1228,79 @@ mod tests {
         let steamids = output.df.get(&STEAMID_ID).unwrap();
 
         assert_eq!(steamids.data, Some(VarVec::U64(vec![Some(76561198244754626), Some(76561198244754626)])));
+    }
+
+    /// Array/vector props requested as extras come back whole: m_firePositions of the fire
+    /// (CInferno, 64 slots of Vector) as a list, m_VoxelFrameData of a smoke as bytes.
+    #[test]
+    fn vector_props_as_lists() {
+        use crate::second_pass::variants::Variant;
+        let huf = create_huffman_lookup_table();
+        let settings = ParserInputs {
+            wanted_players: vec![],
+            real_name_to_og_name: AHashMap::default(),
+            wanted_player_props: vec![],
+            wanted_events: vec![],
+            wanted_other_props: vec!["m_firePositions".to_string(), "m_VoxelFrameData".to_string()],
+            parse_ents: true,
+            wanted_ticks: vec![17408, 43520],
+            parse_projectiles: true,
+            parse_grenades: false,
+            parse_world_entities: false,
+            parse_weapons: false,
+            vector_props_as_lists: true,
+            only_header: false,
+            list_props: false,
+            only_convars: false,
+            huffman_lookup_table: &huf,
+            order_by_steamid: false,
+            wanted_prop_states: AHashMap::default(),
+            fallback_bytes: None,
+        };
+        let mut ds = Parser::new(settings, crate::parse_demo::ParsingMode::ForceSingleThreaded);
+        let file = File::open("test_demo.dem").unwrap();
+        let mmap = unsafe { MmapOptions::new().map(&file).unwrap() };
+        let output = ds.parse_demo(&mmap).unwrap();
+
+        let fire_id = output.prop_controller.name_to_id["m_firePositions"];
+        let voxel_id = output.prop_controller.name_to_id["m_VoxelFrameData"];
+        let types = match &output.df[&GRENADE_TYPE_ID].data {
+            Some(VarVec::String(t)) => t.clone(),
+            Some(VarVec::StrDict(d)) => d.iter().map(|t| t.map(|t| t.to_string())).collect::<Vec<_>>(),
+            other => panic!("grenade_type column: {:?}", other),
+        };
+        let fires = match &output.df[&fire_id].data {
+            Some(VarVec::List(f)) => f.clone(),
+            other => panic!("m_firePositions column: {:?}", other),
+        };
+        let voxels = match &output.df[&voxel_id].data {
+            Some(VarVec::Bytes(v)) => v.clone(),
+            other => panic!("m_VoxelFrameData column: {:?}", other),
+        };
+        assert_eq!(types.len(), fires.len());
+        assert_eq!(types.len(), voxels.len());
+        let mut infernos = 0;
+        let mut smokes_with_voxels = 0;
+        for (i, t) in types.iter().enumerate() {
+            match t.as_deref() {
+                Some("CInferno") => {
+                    infernos += 1;
+                    assert_eq!(fires[i].len(), 64, "one slot per possible flame");
+                    assert!(matches!(fires[i][0], Variant::VecXYZ(_)));
+                    assert!(voxels[i].is_empty());
+                }
+                Some("CSmokeGrenadeProjectile") => {
+                    if !voxels[i].is_empty() {
+                        smokes_with_voxels += 1;
+                        assert!(voxels[i].len() > 100);
+                    }
+                    assert!(fires[i].is_empty());
+                }
+                _ => {}
+            }
+        }
+        assert!(infernos > 0, "the demo has molotov fire at tick 17408");
+        assert!(smokes_with_voxels > 0, "the demo has a smoke with voxel data at tick 43520");
     }
 
     #[test]
@@ -4133,56 +4217,18 @@ mod tests {
         assert_eq!(out.0.df[&prop_id], prop.1);
     }
     #[test]
-    fn velocity() {
-        let prop = (
-            "velocity",
-            PropColumn {
-                data: Some(F32(vec![
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(207854.4),
-                    Some(150870.27),
-                    Some(114379.734),
-                    Some(139744.61),
-                    Some(89762.07),
-                    Some(73647.7),
-                    Some(54650.164),
-                    Some(123902.43),
-                    Some(73827.75),
-                    Some(56149.902),
-                    Some(180225.58),
-                    Some(85360.7),
-                    Some(50693.67),
-                    Some(65602.23),
-                    Some(45387.305),
-                    Some(68026.805),
-                    Some(82963.77),
-                    Some(30966.63),
-                    Some(103496.87),
-                    Some(144571.95),
-                ])),
-                num_nones: 0,
-            },
-        );
-        assert_eq!(out.0.df[&VELOCITY_ID], prop.1);
+    fn velocity_at_sparse_ticks() {
+        // Row 11 is the second player at tick 20000. The previous output
+        // tick was 10000, but velocity still comes from ticks 19998 and 19999.
+        for (id, expected) in [
+            (VELOCITY_X_ID, 222.609375),
+            (VELOCITY_Y_ID, 79.828125),
+            (VELOCITY_Z_ID, -103.890625),
+            (VELOCITY_ID, 236.48987),
+        ] {
+            let col = out.0.df[&id].slice_to_new(&[11]).unwrap();
+            assert_eq!(col.data, Some(F32(vec![Some(expected)])));
+        }
     }
     #[test]
     fn CCSPlayerPawn_CCSPlayer_MovementServices_m_fStashGrenadeParameterWhen() {
@@ -11769,58 +11815,6 @@ mod tests {
         assert_eq!(out.0.df[&prop_id], prop.1);
     }
     #[test]
-    fn velocity_Z() {
-        let prop = (
-            "velocity_Z",
-            PropColumn {
-                data: Some(F32(vec![
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(7680.0),
-                    Some(10370.121),
-                    Some(0.0),
-                    Some(-6400.0),
-                    Some(13372.109),
-                    Some(7616.789),
-                    Some(6351.211),
-                    Some(2937.4727),
-                    Some(6248.375),
-                    Some(-96.0),
-                    Some(-7680.0),
-                    Some(-2700.1367),
-                    Some(0.0),
-                    Some(6144.0),
-                    Some(-4935.7656),
-                    Some(0.0),
-                    Some(0.0),
-                    Some(-2937.4727),
-                    Some(8192.0),
-                    Some(8032.0),
-                ])),
-                num_nones: 0,
-            },
-        );
-        assert_eq!(out.0.df[&VELOCITY_Z_ID], prop.1);
-    }
-    #[test]
     fn m_vDecalPosition() {
         let prop = (
             "m_vDecalPosition",
@@ -14269,58 +14263,6 @@ mod tests {
         assert_eq!(out.0.df[&prop_id], prop.1);
     }
     #[test]
-    fn velocity_X() {
-        let prop = (
-            "velocity_X",
-            PropColumn {
-                data: Some(F32(vec![
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(-198492.28),
-                    Some(69036.05),
-                    Some(-107930.39),
-                    Some(-138242.02),
-                    Some(26296.227),
-                    Some(69851.5),
-                    Some(31605.508),
-                    Some(-65021.93),
-                    Some(64556.79),
-                    Some(-55933.93),
-                    Some(94498.24),
-                    Some(-30509.914),
-                    Some(-24216.84),
-                    Some(1152.9727),
-                    Some(45093.332),
-                    Some(17212.98),
-                    Some(6746.297),
-                    Some(-26937.25),
-                    Some(83371.805),
-                    Some(-18019.363),
-                ])),
-                num_nones: 0,
-            },
-        );
-        assert_eq!(out.0.df[&VELOCITY_X_ID], prop.1);
-    }
-    #[test]
     fn CCSPlayerController_CCSPlayerController_ActionTrackingServices_CSPerRoundStats_t_m_iUtilityDamage() {
         let prop = (
             "CCSPlayerController.CCSPlayerController_ActionTrackingServices.CSPerRoundStats_t.m_iUtilityDamage",
@@ -15166,58 +15108,6 @@ mod tests {
         );
         let prop_id = out.1.name_to_id[prop.0];
         assert_eq!(out.0.df[&prop_id], prop.1);
-    }
-    #[test]
-    fn velocity_Y() {
-        let prop = (
-            "velocity_Y",
-            PropColumn {
-                data: Some(F32(vec![
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(61678.75),
-                    Some(134148.66),
-                    Some(-37864.934),
-                    Some(-20437.688),
-                    Some(85823.875),
-                    Some(-23339.938),
-                    Some(44583.992),
-                    Some(-105470.19),
-                    Some(35818.4),
-                    Some(4920.0703),
-                    Some(-153464.47),
-                    Some(-79721.984),
-                    Some(-44535.3),
-                    Some(-65592.09),
-                    Some(-5157.4023),
-                    Some(65813.06),
-                    Some(-82689.02),
-                    Some(-15274.711),
-                    Some(-61324.9),
-                    Some(-143444.6),
-                ])),
-                num_nones: 0,
-            },
-        );
-        assert_eq!(out.0.df[&VELOCITY_Y_ID], prop.1);
     }
     #[test]
     fn CCSPlayerPawn_m_bClientRagdoll() {
